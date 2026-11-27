@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Grand Theft Auto VI — Vice City / Leonida</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- Main 2.5D Game Viewport -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Splash / Title Screen -->
+  <div id="splashScreen" class="overlay splash-overlay">
+    <div class="splash-card">
+      <div class="vice-badge">STATE OF LEONIDA • VICE CITY</div>
+      <div class="logo-wrap">
+        <div class="logo-gta">GRAND THEFT AUTO</div>
+        <div class="logo-vi">
+          <span class="vi-roman">VI</span>
+          <span class="vi-sub">VICE EDITION</span>
+        </div>
+      </div>
+      <p class="splash-tagline">
+        Welcome back to Vice City. Switch between <strong>Lucia</strong> &amp; <strong>Jason</strong>, hijack supercars &amp; speedboats, outrun a 5-star VCPD lockdown, and pull off the Leonida Grand Score.
+      </p>
+
+      <div class="character-cards">
+        <button class="char-pick active" data-char="lucia" id="pickLucia">
+          <span class="char-dot lucia-dot"></span>
+          <div>
+            <div class="char-name">LUCIA</div>
+            <div class="char-role">Mastermind • Sharp Shooter</div>
+          </div>
+        </button>
+        <button class="char-pick" data-char="jason" id="pickJason">
+          <span class="char-dot jason-dot"></span>
+          <div>
+            <div class="char-name">JASON</div>
+            <div class="char-role">Wheelman • Heavy Tactician</div>
+          </div>
+        </button>
+      </div>
+
+      <button id="playBtn" class="btn-primary">PLAY — ENTER VICE CITY</button>
+
+      <div class="controls-strip">
+        <span><kbd>WASD</kbd> Move / Drive</span>
+        <span><kbd>F</kbd> Enter / Steal Vehicle</span>
+        <span><kbd>Click</kbd> Shoot / Drive-by</span>
+        <span><kbd>Space</kbd> Handbrake / Drift</span>
+        <span><kbd>Shift</kbd> Sprint / Nitro</span>
+        <span><kbd>Tab</kbd> Switch Lucia &harr; Jason</span>
+        <span><kbd>1-5</kbd> Weapons</span>
+        <span><kbd>Q</kbd> Radio</span>
+        <span><kbd>M</kbd> Map</span>
+        <span><kbd>T</kbd> Time of Day</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-Game HUD -->
+  <div id="hud" class="hud hidden">
+    <!-- Top Left: Active Mission & Objective -->
+    <div id="missionBox" class="hud-panel mission-panel">
+      <div class="mission-header">
+        <span id="missionTag" class="mission-tag">MISSION 1</span>
+        <span id="missionTitle" class="mission-title">Welcome to Vice</span>
+      </div>
+      <div id="missionObjective" class="mission-objective">Steal a sports car on Ocean Drive</div>
+      <div id="missionProgressWrap" class="mission-progress hidden">
+        <div id="missionProgressFill" class="mission-progress-fill"></div>
+      </div>
+    </div>
+
+    <!-- Top Center: District / Radio / Stunt Toast -->
+    <div id="centerBanner" class="center-banner hidden">
+      <div id="bannerTitle" class="banner-title">OCEAN BEACH</div>
+      <div id="bannerSub" class="banner-sub">VICE CITY</div>
+    </div>
+
+    <!-- Top Right: Wanted Stars, Cash, Character, Weapon, Clock -->
+    <div class="top-right-stack">
+      <div class="hud-row">
+        <div id="charBadge" class="char-badge lucia">
+          <span class="char-badge-dot"></span>
+          <span id="charBadgeName">LUCIA</span>
+          <span class="char-hint">[TAB]</span>
+        </div>
+        <div id="clockDisplay" class="clock-pill">18:45</div>
+        <button id="muteBtn" class="icon-btn" title="Mute / Unmute Audio (N)">🔊</button>
+        <button id="pauseBtn" class="icon-btn" title="Menu & Cheats (Esc)">☰</button>
+      </div>
+
+      <div id="wantedStars" class="wanted-stars" aria-label="Wanted Level">
+        <span class="star">★</span>
+        <span class="star">★</span>
+        <span class="star">★</span>
+        <span class="star">★</span>
+        <span class="star">★</span>
+      </div>
+
+      <div id="cashDisplay" class="cash-display">$2,500</div>
+
+      <div class="weapon-panel">
+        <div class="weapon-info">
+          <span id="weaponName" class="weapon-name">9MM PISTOL</span>
+          <span id="weaponAmmo" class="weapon-ammo">∞</span>
+        </div>
+        <div class="weapon-slots" id="weaponSlots">
+          <button class="w-slot" data-w="0">1<small>Fist</small></button>
+          <button class="w-slot active" data-w="1">2<small>Pistol</small></button>
+          <button class="w-slot" data-w="2">3<small>SMG</small></button>
+          <button class="w-slot" data-w="3">4<small>Shotgun</small></button>
+          <button class="w-slot" data-w="4">5<small>RPG</small></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Left: Minimap Frame + Health / Armor / Nitro Bars -->
+    <div class="radar-stack">
+      <div class="minimap-frame">
+        <canvas id="minimapCanvas" width="210" height="160"></canvas>
+        <div id="districtLabel" class="minimap-district">OCEAN BEACH</div>
+        <button id="openMapBtn" class="minimap-expand" title="Full Map (M)">M</button>
+      </div>
+      <div class="stat-bars">
+        <div class="stat-bar health">
+          <div id="healthFill" class="stat-fill" style="width: 100%"></div>
+        </div>
+        <div class="stat-bar armor">
+          <div id="armorFill" class="stat-fill" style="width: 60%"></div>
+        </div>
+        <div class="stat-bar nitro">
+          <div id="nitroFill" class="stat-fill" style="width: 100%"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Center: Contextual Interaction Prompt -->
+    <div id="interactPrompt" class="interact-prompt hidden">
+      Press <kbd>F</kbd> to steal Cheetah Vice
+    </div>
+
+    <!-- Bottom Right: Speedometer & Radio (Visible in Vehicle) -->
+    <div id="vehicleHud" class="vehicle-hud hidden">
+      <div class="speedo-top">
+        <span id="vehicleName" class="veh-name">CHEETAH VICE</span>
+        <span id="radioName" class="radio-pill">♪ FLASHBACK 86.5 FM</span>
+      </div>
+      <div class="speedo-main">
+        <span id="speedValue" class="speed-num">0</span>
+        <span class="speed-unit">MPH</span>
+        <div class="veh-hp-wrap">
+          <div id="vehHpFill" class="veh-hp-fill" style="width: 100%"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Notification Feed -->
+    <div id="toastStack" class="toast-stack"></div>
+  </div>
+
+  <!-- Full-Screen Leonida Map Modal -->
+  <div id="mapModal" class="overlay modal-overlay hidden">
+    <div class="map-modal-card">
+      <div class="modal-header">
+        <div>
+          <h2>STATE OF LEONIDA — VICE CITY GPS</h2>
+          <p class="modal-sub">Click anywhere on the map to place or clear a custom GPS waypoint.</p>
+        </div>
+        <button id="closeMapBtn" class="btn-secondary">CLOSE [M]</button>
+      </div>
+      <canvas id="fullMapCanvas" width="840" height="640"></canvas>
+      <div class="map-legend">
+        <span><i class="leg-dot" style="background:#ff2e97"></i> You</span>
+        <span><i class="leg-dot" style="background:#ffd700"></i> Mission / Vault</span>
+        <span><i class="leg-dot" style="background:#00f0ff"></i> Pay 'n' Spray</span>
+        <span><i class="leg-dot" style="background:#ff6b35"></i> Ammu-Nation</span>
+        <span><i class="leg-dot" style="background:#38ef7d"></i> Safehouse / Piers</span>
+        <span><i class="leg-dot" style="background:#3a86ff"></i> VCPD HQ</span>
+        <span><i class="leg-dot" style="background:#ff4d6d"></i> Hospital</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause & Classic GTA Cheats Modal -->
+  <div id="pauseModal" class="overlay modal-overlay hidden">
+    <div class="pause-card">
+      <div class="modal-header">
+        <h2>VICE CITY MENU</h2>
+        <button id="resumeBtn" class="btn-primary btn-sm">RESUME</button>
+      </div>
+
+      <div class="pause-grid">
+        <div class="pause-section">
+          <h3>CONTROLS</h3>
+          <ul class="controls-list">
+            <li><kbd>W A S D</kbd> / Arrows — Move &amp; Drive</li>
+            <li><kbd>F</kbd> or <kbd>E</kbd> — Enter / Exit / Hijack Vehicle</li>
+            <li><kbd>Left Click</kbd> / <kbd>J</kbd> — Fire Weapon (works in car!)</li>
+            <li><kbd>Space</kbd> — Handbrake Drift / Jump</li>
+            <li><kbd>Shift</kbd> — Sprint / Nitro Boost</li>
+            <li><kbd>Tab</kbd> — Switch Lucia &harr; Jason</li>
+            <li><kbd>1 - 5</kbd> — Switch Weapons</li>
+            <li><kbd>Q</kbd> — Cycle Car Radio Station</li>
+            <li><kbd>H</kbd> — Car Horn / Police Siren</li>
+            <li><kbd>T</kbd> — Jump Time of Day</li>
+            <li><kbd>M</kbd> — Full Leonida Map &amp; GPS</li>
+            <li><kbd>N</kbd> — Mute / Unmute Audio</li>
+          </ul>
+        </div>
+
+        <div class="pause-section">
+          <h3>CLASSIC VICE CHEATS</h3>
+          <div class="cheat-grid">
+            <button class="cheat-btn" data-cheat="supercar">🏎️ Spawn Cheetah Vice</button>
+            <button class="cheat-btn" data-cheat="weapons">🔫 Full Arsenal + Ammo</button>
+            <button class="cheat-btn" data-cheat="hesoyam">💚 Full Health, Armor &amp; +$25k</button>
+            <button class="cheat-btn" data-cheat="clearstars">⭐ Clear Wanted Level</button>
+            <button class="cheat-btn" data-cheat="fiveStars">🚨 Instant 5-Star Chaos</button>
+            <button class="cheat-btn" data-cheat="sunset">🌅 Vice Sunset Time</button>
+            <button class="cheat-btn" data-cheat="night">🌃 Neon Midnight Time</button>
+            <button class="cheat-btn" data-cheat="boat">🚤 Spawn Boat at Docks</button>
+          </div>
+
+          <h3 style="margin-top:16px">STATS</h3>
+          <div id="statsSummary" class="stats-summary"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Wasted / Busted / Mission Passed Cinematic Overlay -->
+  <div id="statusOverlay" class="status-overlay hidden">
+    <div id="statusText" class="status-text">WASTED</div>
+    <div id="statusSub" class="status-sub">Ocean View Hospital patched you up (-$250)</div>
+  </div>
+
+  <!-- Modular Game Scripts (works via file:// or http:// with zero build step) -->
+  <script defer src="js/audio.js"></script>
+  <script defer src="js/world.js"></script>
+  <script defer src="js/entities.js"></script>
+  <script defer src="js/missions.js"></script>
+  <script defer src="js/renderer.js"></script>
+  <script defer src="js/game.js"></script>
+</body>
+</html>

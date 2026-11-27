@@ -1,0 +1,441 @@
+// Vice City / State of Leonida Open World Map, Districts, Roads, Landmarks & Collisions
+window.GTA6 = window.GTA6 || {};
+
+GTA6.World = (function () {
+  const WIDTH = 4200;
+  const HEIGHT = 3200;
+  const ROAD_W = 132;
+  const HALF_ROAD = ROAD_W / 2;
+  const SIDEWALK = 26;
+
+  // Main arterial road centers
+  const V_ROADS = [520, 1220, 1920, 2620, 3320];
+  const H_ROADS = [480, 1140, 1800, 2460];
+
+  const DISTRICTS = [
+    { name: 'DOWNTOWN VICE', sub: 'FINANCIAL SKYLINE', x1: 900, y1: 0, x2: 2620, y2: 1450 },
+    { name: 'OCEAN BEACH', sub: 'OCEAN DRIVE STRIP', x1: 2620, y1: 0, x2: 4200, y2: 2560 },
+    { name: 'STARFISH ISLAND', sub: 'LUXURY ESTATES', x1: 1920, y1: 1450, x2: 2950, y2: 2560 },
+    { name: 'LITTLE LEONIDA', sub: 'NEON QUARTER', x1: 750, y1: 1450, x2: 1920, y2: 2560 },
+    { name: 'VICE PORT & BAY', sub: 'HARBOR & DOCKS', x1: 900, y1: 2560, x2: 4200, y2: 3200 },
+    { name: 'LEONIDA KEYS', sub: 'EVERGLADES COAST', x1: 0, y1: 0, x2: 900, y2: 3200 }
+  ];
+
+  // Key interactive landmarks
+  const LANDMARKS = {
+    payNSpray1: { id: 'pns1', type: 'paynspray', name: "PAY 'N' SPRAY", x: 1570, y: 1620, r: 58, color: '#00f0ff' },
+    payNSpray2: { id: 'pns2', type: 'paynspray', name: "PAY 'N' SPRAY", x: 2970, y: 970, r: 58, color: '#00f0ff' },
+    ammuNation: { id: 'ammu1', type: 'ammunation', name: 'AMMU-NATION', x: 1570, y: 970, r: 54, color: '#ff6b35' },
+    safehouse: { id: 'safe1', type: 'safehouse', name: 'STARFISH SAFEHOUSE', x: 2270, y: 2020, r: 58, color: '#38ef7d' },
+    vault: { id: 'vault1', type: 'heist', name: 'OCEAN VIEW VAULT', x: 3140, y: 1470, r: 52, color: '#ffd700' },
+    hospital: { id: 'hosp1', type: 'hospital', name: 'OCEAN VIEW HOSPITAL', x: 2970, y: 660, r: 52, color: '#ff4d6d' },
+    vcpd: { id: 'vcpd1', type: 'police', name: 'VCPD HEADQUARTERS', x: 1570, y: 2130, r: 56, color: '#3a86ff' },
+    oceanPier: { id: 'pier1', type: 'pier', name: 'VICE BEACH PIER', x: 3650, y: 2120, r: 52, color: '#38ef7d' },
+    portPier: { id: 'pier2', type: 'pier', name: 'VICE PORT MARINA', x: 1850, y: 2740, r: 56, color: '#38ef7d' },
+    keysPier: { id: 'pier3', type: 'pier', name: 'KEYS SMUGGLER DOCK', x: 1120, y: 2780, r: 56, color: '#38ef7d' }
+  };
+
+  // Wooden Piers (walkable over water)
+  const PIERS = [
+    { x: 3560, y: 2085, w: 180, h: 70 }, // Ocean Beach Pier
+    { x: 1800, y: 2560, w: 90, h: 170 }, // Vice Port Pier
+    { x: 1080, y: 2560, w: 90, h: 195 }  // Keys Smuggler Dock
+  ];
+
+  // Stunt Jumps
+  const STUNT_JUMPS = [
+    { id: 0, name: 'Ocean Drive Launch', x: 3320, y: 1480, angle: -Math.PI / 2, w: 46, h: 68, done: false },
+    { id: 1, name: 'Starfish Bridge Leap', x: 2880, y: 2460, angle: 0, w: 68, h: 46, done: false },
+    { id: 2, name: 'Downtown Skyway Jump', x: 1920, y: 820, angle: Math.PI / 2, w: 46, h: 68, done: false },
+    { id: 3, name: 'Keys Highway Booster', x: 520, y: 1470, angle: Math.PI / 2, w: 46, h: 68, done: false },
+    { id: 4, name: 'Vice Harbor Ramp', x: 2260, y: 2460, angle: Math.PI, w: 68, h: 46, done: false }
+  ];
+
+  const buildings = [];
+  const trees = [];
+  const props = []; // pools, umbrellas, containers, helipads
+  const streetlamps = [];
+
+  // Deterministic pseudo-random for consistent handcrafted city
+  let seed = 3052026;
+  function rand() {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  }
+
+  function isOnPier(x, y) {
+    for (let i = 0; i < PIERS.length; i++) {
+      const p = PIERS[i];
+      if (x >= p.x && x <= p.x + p.w && y >= p.y && y <= p.y + p.h) return true;
+    }
+    return false;
+  }
+
+  function isOnRoadDeck(x, y) {
+    // Roads stop at Ocean Drive on the east (x <= 3320 + HALF_ROAD) and Keys on the west (x >= 520 - HALF_ROAD)
+    // and between Y = 480 and Y = 2460
+    const inXSpan = x >= V_ROADS[0] - HALF_ROAD && x <= V_ROADS[V_ROADS.length - 1] + HALF_ROAD;
+    const inYSpan = y >= H_ROADS[0] - HALF_ROAD && y <= H_ROADS[H_ROADS.length - 1] + HALF_ROAD;
+
+    if (inYSpan) {
+      for (let i = 0; i < V_ROADS.length; i++) {
+        if (Math.abs(x - V_ROADS[i]) <= HALF_ROAD) return true;
+      }
+    }
+    if (inXSpan) {
+      for (let j = 0; j < H_ROADS.length; j++) {
+        if (Math.abs(y - H_ROADS[j]) <= HALF_ROAD) return true;
+      }
+    }
+    return false;
+  }
+
+  function isOnSidewalk(x, y) {
+    const pad = HALF_ROAD + SIDEWALK;
+    const inXSpan = x >= V_ROADS[0] - pad && x <= V_ROADS[V_ROADS.length - 1] + pad;
+    const inYSpan = y >= H_ROADS[0] - pad && y <= H_ROADS[H_ROADS.length - 1] + pad;
+    if (inYSpan) {
+      for (let i = 0; i < V_ROADS.length; i++) {
+        if (Math.abs(x - V_ROADS[i]) <= pad) return true;
+      }
+    }
+    if (inXSpan) {
+      for (let j = 0; j < H_ROADS.length; j++) {
+        if (Math.abs(y - H_ROADS[j]) <= pad) return true;
+      }
+    }
+    return false;
+  }
+
+  function isRawWater(x, y) {
+    // Atlantic Ocean on the east
+    if (x > 3620) return true;
+    // Vice Bay & Marina to the south
+    if (y > 2630 && x > 920) return true;
+    // Starfish Canal between Starfish Island and Ocean Beach
+    if (x > 2760 && x < 3180 && y > 1920 && y < 2660) return true;
+    // Everglades Lagoon on far west
+    if (x < 340 && y > 1250 && y < 2750) return true;
+    return false;
+  }
+
+  function isWater(x, y) {
+    if (isOnPier(x, y)) return false;
+    if (isOnRoadDeck(x, y) || isOnSidewalk(x, y)) return false; // Bridge deck spans over water
+    return isRawWater(x, y);
+  }
+
+  function isBridge(x, y) {
+    return isRawWater(x, y) && (isOnRoadDeck(x, y) || isOnSidewalk(x, y));
+  }
+
+  function isBeach(x, y) {
+    return x >= 3412 && x <= 3620 && y >= 280 && y <= 2630;
+  }
+
+  function getDistrict(x, y) {
+    for (let i = 0; i < DISTRICTS.length; i++) {
+      const d = DISTRICTS[i];
+      if (x >= d.x1 && x <= d.x2 && y >= d.y1 && y <= d.y2) return d;
+    }
+    return DISTRICTS[1];
+  }
+
+  function overlapsLandmarkClearance(x, y, w, h) {
+    const pad = 42;
+    for (const key in LANDMARKS) {
+      const lm = LANDMARKS[key];
+      const cx = Math.max(x, Math.min(lm.x, x + w));
+      const cy = Math.max(y, Math.min(lm.y, y + h));
+      const dist = Math.hypot(lm.x - cx, lm.y - cy);
+      if (dist < lm.r + pad) return true;
+    }
+    return false;
+  }
+
+  function generateCity() {
+    buildings.length = 0;
+    trees.length = 0;
+    props.length = 0;
+    streetlamps.length = 0;
+
+    // 1. Named Hero Buildings right beside landmarks
+    const heroBuildings = [
+      // Ocean Drive Art Deco Neon Hotels
+      { x: 2740, y: 1260, w: 220, h: 145, h3d: 95, roof: '#342454', wall: '#ff96c5', neon: '#ff2e97', label: 'OCEAN VIEW HOTEL', style: 'artdeco' },
+      { x: 2740, y: 1440, w: 210, h: 140, h3d: 85, roof: '#223354', wall: '#7ee8fa', neon: '#00f0ff', label: 'MALIBU NEON', style: 'artdeco' },
+      { x: 3000, y: 1260, w: 210, h: 145, h3d: 110, roof: '#2f1f4d', wall: '#ffc48c', neon: '#ffb830', label: 'VICE PALMS', style: 'artdeco' },
+      { x: 2740, y: 610, w: 170, h: 150, h3d: 80, roof: '#2a344c', wall: '#e8edf7', neon: '#ff4d6d', label: 'OCEAN VIEW HOSP', style: 'modern' },
+      // Downtown Skyscrapers
+      { x: 1340, y: 600, w: 190, h: 170, h3d: 185, roof: '#1a2744', wall: '#3c527d', neon: '#00f0ff', label: 'LEONIDA TOWER', style: 'skyscraper', helipad: true },
+      { x: 2040, y: 600, w: 210, h: 185, h3d: 210, roof: '#1d1e3d', wall: '#4d417a', neon: '#ff2e97', label: 'VICE PLAZA', style: 'skyscraper', helipad: true },
+      { x: 2300, y: 620, w: 190, h: 160, h3d: 165, roof: '#1b2b40', wall: '#3a6278', neon: '#38ef7d', label: 'APEX BANK', style: 'skyscraper' },
+      { x: 2040, y: 840, w: 200, h: 170, h3d: 170, roof: '#231d3c', wall: '#5e3d78', neon: '#ffb830', label: 'SUNSET MEDIA', style: 'skyscraper' },
+      // Starfish Island Mansions
+      { x: 2050, y: 1930, w: 155, h: 150, h3d: 58, roof: '#c45b47', wall: '#f6ead7', neon: '#38ef7d', label: 'VERCETTI ESTATE', style: 'mansion' },
+      { x: 2380, y: 1930, w: 135, h: 130, h3d: 52, roof: '#b84f40', wall: '#f8e6ce', neon: '#00f0ff', label: 'STARFISH VILLA', style: 'mansion' },
+      // VCPD & Little Leonida
+      { x: 1340, y: 1940, w: 170, h: 150, h3d: 90, roof: '#1d2d4a', wall: '#7896bf', neon: '#3a86ff', label: 'VCPD HQ', style: 'modern' },
+      { x: 1340, y: 1260, w: 175, h: 140, h3d: 64, roof: '#2d243b', wall: '#e08b63', neon: '#ff2e97', label: 'CLUB 305', style: 'artdeco' },
+      // Service Garages
+      { x: 1660, y: 1550, w: 145, h: 120, h3d: 48, roof: '#1c2b3a', wall: '#48cae4', neon: '#00f0ff', label: "PAY 'N' SPRAY", style: 'garage' },
+      { x: 3060, y: 900, w: 145, h: 120, h3d: 48, roof: '#1c2b3a', wall: '#48cae4', neon: '#00f0ff', label: "PAY 'N' SPRAY", style: 'garage' },
+      { x: 1660, y: 900, w: 145, h: 120, h3d: 52, roof: '#2b1e1e', wall: '#d96b43', neon: '#ff6b35', label: 'AMMU-NATION', style: 'garage' },
+      // North Vice Skyline & Oceanfront Resorts (North of Y=480 Expressway)
+      { x: 1340, y: 180, w: 210, h: 160, h3d: 195, roof: '#1b223d', wall: '#44588a', neon: '#00f0ff', label: 'NORTH TOWER', style: 'skyscraper', helipad: true },
+      { x: 1610, y: 200, w: 185, h: 145, h3d: 150, roof: '#231b3d', wall: '#5f4280', neon: '#ff2e97', label: 'VICE ARENA', style: 'skyscraper' },
+      { x: 2050, y: 190, w: 220, h: 150, h3d: 170, roof: '#1c2b44', wall: '#3e6280', neon: '#38ef7d', label: 'LEONIDA BANK', style: 'skyscraper' },
+      { x: 2740, y: 200, w: 210, h: 145, h3d: 105, roof: '#34224f', wall: '#ffa0cb', neon: '#ff2e97', label: 'SUNSET RESORT', style: 'artdeco' },
+      { x: 3010, y: 200, w: 210, h: 145, h3d: 115, roof: '#1f3352', wall: '#86e8fa', neon: '#00f0ff', label: 'PALM ROYALE', style: 'artdeco' }
+    ];
+
+    heroBuildings.forEach(b => buildings.push(b));
+
+    // Luxury swimming pools cleanly inside open courtyards
+    props.push({ type: 'pool', x: 2224, y: 2086, w: 136, h: 50 });
+    props.push({ type: 'pool', x: 2800, y: 810, w: 110, h: 58 });
+
+    // 2. Procedurally fill remaining city blocks cleanly inside road grid cells
+    const margin = HALF_ROAD + SIDEWALK + 18;
+    const pastelWalls = ['#f7a1c4', '#9be7f5', '#ffd399', '#c7b8ff', '#a8f0c6', '#f2e8d5'];
+    const neonColors = ['#ff2e97', '#00f0ff', '#ffb830', '#9d4edd', '#38ef7d'];
+
+    for (let xi = 0; xi < V_ROADS.length - 1; xi++) {
+      for (let yi = 0; yi < H_ROADS.length - 1; yi++) {
+        const bx1 = V_ROADS[xi] + margin;
+        const bx2 = V_ROADS[xi + 1] - margin;
+        const by1 = H_ROADS[yi] + margin;
+        const by2 = H_ROADS[yi + 1] - margin;
+        const bw = bx2 - bx1;
+        const bh = by2 - by1;
+
+        // Skip Starfish Canal water zone
+        if (bx1 > 2700 && by1 > 1850) continue;
+
+        const subCols = 2;
+        const subRows = 2;
+        const cellW = bw / subCols;
+        const cellH = bh / subRows;
+
+        for (let sc = 0; sc < subCols; sc++) {
+          for (let sr = 0; sr < subRows; sr++) {
+            const pad = 16;
+            const x = bx1 + sc * cellW + pad;
+            const y = by1 + sr * cellH + pad;
+            const w = cellW - pad * 2 - rand() * 20;
+            const h = cellH - pad * 2 - rand() * 20;
+
+            if (isRawWater(x + w / 2, y + h / 2)) continue;
+            if (overlapsLandmarkClearance(x, y, w, h)) continue;
+
+            // Check overlap with hero buildings
+            let clash = false;
+            for (let k = 0; k < buildings.length; k++) {
+              const ob = buildings[k];
+              if (x < ob.x + ob.w + 18 && x + w + 18 > ob.x && y < ob.y + ob.h + 18 && y + h + 18 > ob.y) {
+                clash = true;
+                break;
+              }
+            }
+            if (clash) continue;
+
+            const dist = getDistrict(x + w / 2, y + h / 2);
+            let h3d = 65 + rand() * 55;
+            let wall = pastelWalls[Math.floor(rand() * pastelWalls.length)];
+            let roof = '#25213d';
+            let style = 'artdeco';
+            let neon = rand() > 0.35 ? neonColors[Math.floor(rand() * neonColors.length)] : null;
+
+            if (dist.name === 'DOWNTOWN VICE') {
+              h3d = 120 + rand() * 90;
+              wall = rand() > 0.5 ? '#3a4f7a' : '#4a3d6b';
+              roof = '#182238';
+              style = 'skyscraper';
+            } else if (dist.name === 'STARFISH ISLAND') {
+              h3d = 46 + rand() * 28;
+              wall = '#f5e7d0';
+              roof = '#b85343';
+              style = 'mansion';
+            } else if (dist.name === 'LEONIDA KEYS') {
+              if (rand() > 0.55) continue; // Keep Keys spacious & lush
+              h3d = 38 + rand() * 24;
+              wall = '#e8d7b7';
+              roof = '#4b6b5c';
+              style = 'mansion';
+              neon = null;
+            }
+
+            buildings.push({ x, y, w, h, h3d, roof, wall, neon, style, label: null });
+          }
+        }
+      }
+    }
+
+    // 3. Port shipping containers along Vice Port south of Y=2460
+    const containerColors = ['#e63946', '#457b9d', '#f4a261', '#2a9d8f'];
+    for (let i = 0; i < 10; i++) {
+      const cx = 1280 + i * 115;
+      if (Math.abs(cx - 1840) < 95) continue;
+      if (cx > 2500) continue;
+      props.push({
+        type: 'container',
+        x: cx,
+        y: 2548,
+        w: 88,
+        h: 34,
+        color: containerColors[i % containerColors.length]
+      });
+    }
+
+    // 4. Beach umbrellas & towels along Ocean Beach
+    const umbColors = ['#ff2e97', '#00f0ff', '#ffb830', '#38ef7d', '#ff6b35'];
+    for (let y = 520; y < 2480; y += 130) {
+      if (Math.abs(y - 2120) < 95) continue; // Keep pier entrance clear
+      props.push({
+        type: 'umbrella',
+        x: 3495 + (rand() - 0.5) * 45,
+        y: y + (rand() - 0.5) * 30,
+        r: 18,
+        color: umbColors[Math.floor(rand() * umbColors.length)]
+      });
+    }
+
+    // 5. Swaying Vice City Palm Trees along Ocean Drive, Starfish Island, and Keys
+    for (let y = 420; y <= 2500; y += 120) {
+      if (!isRawWater(3418, y)) {
+        trees.push({ x: 3418, y, r: 22, phase: rand() * Math.PI * 2 });
+      }
+    }
+    for (let x = 580; x <= 3250; x += 190) {
+      for (let j = 0; j < H_ROADS.length; j++) {
+        const ty = H_ROADS[j] - HALF_ROAD - 16;
+        if (!isOnRoadDeck(x, ty) && !isRawWater(x, ty) && !collidesBuildings(x, ty, 14)) {
+          trees.push({ x, y: ty, r: 19, phase: rand() * Math.PI * 2 });
+        }
+      }
+    }
+    // Lush Keys palms
+    for (let i = 0; i < 42; i++) {
+      const tx = 140 + rand() * 760;
+      const ty = 340 + rand() * 2400;
+      if (!isRawWater(tx, ty) && !isOnRoadDeck(tx, ty) && !isOnSidewalk(tx, ty) && !collidesBuildings(tx, ty, 24)) {
+        trees.push({ x: tx, y: ty, r: 20 + rand() * 7, phase: rand() * Math.PI * 2 });
+      }
+    }
+
+    // 6. Streetlamps along major avenues (cast warm/neon night cones!)
+    for (let i = 0; i < V_ROADS.length; i++) {
+      const rx = V_ROADS[i];
+      for (let y = 540; y < 2440; y += 260) {
+        if (!isOnRoadDeck(rx + HALF_ROAD + 10, y)) {
+          streetlamps.push({ x: rx + HALF_ROAD + 10, y, color: rx === 3320 ? '#ff66b2' : '#ffcf7d' });
+        }
+      }
+    }
+    for (let j = 0; j < H_ROADS.length; j++) {
+      const ry = H_ROADS[j];
+      for (let x = 600; x < 3280; x += 300) {
+        if (!isOnRoadDeck(x, ry + HALF_ROAD + 10)) {
+          streetlamps.push({ x, y: ry + HALF_ROAD + 10, color: '#80ecff' });
+        }
+      }
+    }
+  }
+
+  function collidesBuildings(x, y, radius) {
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      const cx = Math.max(b.x, Math.min(x, b.x + b.w));
+      const cy = Math.max(b.y, Math.min(y, b.y + b.h));
+      const dx = x - cx;
+      const dy = y - cy;
+      if (dx * dx + dy * dy < radius * radius) return true;
+    }
+    return false;
+  }
+
+  // Smooth circle-vs-AABB resolution so player & cars slide smoothly along buildings without sticking
+  function resolveBuildingCollision(entity, radius) {
+    let hit = false;
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      const cx = Math.max(b.x, Math.min(entity.x, b.x + b.w));
+      const cy = Math.max(b.y, Math.min(entity.y, b.y + b.h));
+      const dx = entity.x - cx;
+      const dy = entity.y - cy;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < radius * radius) {
+        hit = true;
+        const d = Math.sqrt(d2);
+        if (d > 0.001) {
+          const overlap = radius - d;
+          entity.x += (dx / d) * overlap;
+          entity.y += (dy / d) * overlap;
+        } else {
+          // Inside box edge fallback: push out along nearest face
+          const left = Math.abs(entity.x - b.x);
+          const right = Math.abs(b.x + b.w - entity.x);
+          const top = Math.abs(entity.y - b.y);
+          const bot = Math.abs(b.y + b.h - entity.y);
+          const m = Math.min(left, right, top, bot);
+          if (m === left) entity.x = b.x - radius;
+          else if (m === right) entity.x = b.x + b.w + radius;
+          else if (m === top) entity.y = b.y - radius;
+          else entity.y = b.y + b.h + radius;
+        }
+      }
+    }
+    // Keep inside world bounds
+    const pad = 40;
+    if (entity.x < pad) { entity.x = pad; hit = true; }
+    if (entity.x > WIDTH - pad) { entity.x = WIDTH - pad; hit = true; }
+    if (entity.y < pad) { entity.y = pad; hit = true; }
+    if (entity.y > HEIGHT - pad) { entity.y = HEIGHT - pad; hit = true; }
+    return hit;
+  }
+
+  function rayHitsBuilding(x1, y1, x2, y2) {
+    const steps = Math.ceil(Math.hypot(x2 - x1, y2 - y1) / 18);
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const px = x1 + (x2 - x1) * t;
+      const py = y1 + (y2 - y1) * t;
+      for (let b = 0; b < buildings.length; b++) {
+        const box = buildings[b];
+        if (px >= box.x && px <= box.x + box.w && py >= box.y && py <= box.y + box.h) return true;
+      }
+    }
+    return false;
+  }
+
+  generateCity();
+
+  return {
+    WIDTH,
+    HEIGHT,
+    ROAD_W,
+    HALF_ROAD,
+    SIDEWALK,
+    V_ROADS,
+    H_ROADS,
+    DISTRICTS,
+    LANDMARKS,
+    PIERS,
+    STUNT_JUMPS,
+    buildings,
+    trees,
+    props,
+    streetlamps,
+    isWater,
+    isRawWater,
+    isBridge,
+    isBeach,
+    isOnPier,
+    isOnRoadDeck,
+    isOnSidewalk,
+    getDistrict,
+    collidesBuildings,
+    resolveBuildingCollision,
+    rayHitsBuilding
+  };
+})();
