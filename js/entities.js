@@ -1,4 +1,4 @@
-// Entities: Protagonists (Lucia & Jason), Weapons, Vehicles, Boats, Traffic AI, Police, Helicopter, Pedestrians
+// Entities: Lucia & Jason, Weapons, Vehicles, Flyable Maverick Helicopter, Jet Ski, Spike Strips, Upgrades & Rain/Flat-Tire Physics
 window.GTA6 = window.GTA6 || {};
 
 GTA6.Entities = (function () {
@@ -20,7 +20,9 @@ GTA6.Entities = (function () {
     police: { name: 'VCPD Interceptor', w: 54, h: 26, accel: 620, maxSpeed: 615, turnRate: 3.2, grip: 0.92, hp: 195, color: '#0f172a', accent: '#ffffff', isPolice: true },
     swat: { name: 'VCPD Enforcer', w: 62, h: 31, accel: 500, maxSpeed: 520, turnRate: 2.5, grip: 0.93, hp: 310, color: '#1e293b', accent: '#3b82f6', isPolice: true },
     armored: { name: 'Gruppe 6 Van', w: 66, h: 32, accel: 420, maxSpeed: 420, turnRate: 2.2, grip: 0.94, hp: 360, color: '#10b981', accent: '#ecfdf5' },
-    boat: { name: 'Squalo Speedboat', w: 62, h: 26, accel: 520, maxSpeed: 540, turnRate: 2.85, grip: 0.94, hp: 180, color: '#ffffff', accent: '#ff2e97', isBoat: true }
+    boat: { name: 'Squalo Speedboat', w: 62, h: 26, accel: 520, maxSpeed: 540, turnRate: 2.85, grip: 0.94, hp: 180, color: '#ffffff', accent: '#ff2e97', isBoat: true },
+    jetski: { name: 'Vice Wave Jet Ski', w: 40, h: 16, accel: 640, maxSpeed: 590, turnRate: 4.1, grip: 0.95, hp: 115, color: '#00f0ff', accent: '#ff2e97', isBoat: true, isJetSki: true },
+    maverick: { name: 'Vice Maverick Heli', w: 66, h: 30, accel: 520, maxSpeed: 560, turnRate: 2.8, grip: 0.9, hp: 340, color: '#1e1b4b', accent: '#ff2e97', isHeli: true }
   };
 
   let nextId = 1;
@@ -44,6 +46,7 @@ GTA6.Entities = (function () {
       ammo: [999, 999, 150, 32, 6],
       fireCooldown: 0,
       vehicle: null,
+      passengerIn: null, // Used when partner AI rides shotgun!
       shirtColor,
       accentColor,
       walkPhase: 0,
@@ -54,6 +57,8 @@ GTA6.Entities = (function () {
   function createVehicle(type, x, y, angle, opts) {
     const spec = VEHICLE_SPECS[type] || VEHICLE_SPECS.cheetah;
     const o = opts || {};
+    const turboMult = o.turbo ? 1.25 : 1.0;
+    const armorMult = o.armored ? 1.6 : 1.0;
     return {
       id: nextId++,
       type,
@@ -66,24 +71,30 @@ GTA6.Entities = (function () {
       w: spec.w,
       h: spec.h,
       radius: Math.max(spec.w, spec.h) * 0.42,
-      accel: spec.accel,
-      maxSpeed: spec.maxSpeed,
+      accel: spec.accel * turboMult,
+      maxSpeed: spec.maxSpeed * turboMult,
       turnRate: spec.turnRate,
       grip: spec.grip,
-      hp: spec.hp,
-      maxHp: spec.hp,
+      hp: Math.round(spec.hp * armorMult),
+      maxHp: Math.round(spec.hp * armorMult),
       color: o.color || spec.color,
       accent: o.accent || spec.accent,
       sports: !!spec.sports,
       isBike: !!spec.isBike,
       isPolice: !!spec.isPolice,
       isBoat: !!spec.isBoat,
-      driver: o.driver || null, // 'player' | 'traffic' | 'police' | 'racer' | 'enemy' | null
+      isJetSki: !!spec.isJetSki,
+      isHeli: !!spec.isHeli,
+      driver: o.driver || null,
       sirenOn: !!o.sirenOn,
       nitro: 100,
       nitroActive: false,
       drifting: false,
-      hornTimer: 0,
+      flatTires: false,
+      underglow: o.underglow || null,
+      turbo: !!o.turbo,
+      armored: !!o.armored,
+      rotorAngle: 0,
       destroyed: false,
       despawnTimer: 0,
       aiTurnCooldown: 0,
@@ -108,7 +119,7 @@ GTA6.Entities = (function () {
       radius: 10,
       hp: o.hp || (o.role === 'police' ? 75 : o.role === 'enemy' ? 85 : 35),
       maxHp: o.hp || (o.role === 'police' ? 75 : o.role === 'enemy' ? 85 : 35),
-      role: o.role || 'civilian', // 'civilian' | 'police' | 'enemy'
+      role: o.role || 'civilian',
       shirt: o.shirt || (o.role === 'police' ? '#1d4ed8' : o.role === 'enemy' ? '#dc2626' : shirts[Math.floor(Math.random() * shirts.length)]),
       skin: skins[Math.floor(Math.random() * skins.length)],
       state: 'wander',
@@ -136,13 +147,65 @@ GTA6.Entities = (function () {
     };
   }
 
-  // Arcade-drift vehicle physics
-  function updateVehiclePhysics(v, throttle, steer, handbrake, boost, dt, world, particles, skids) {
+  function createSpikeStrip(x, y, angle) {
+    return {
+      x,
+      y,
+      angle,
+      length: 92,
+      life: 45,
+      triggered: false
+    };
+  }
+
+  // Vehicle, Boat, Jet Ski & Flyable Helicopter Physics (with Rain Slip & Flat Tires!)
+  function updateVehiclePhysics(v, throttle, steer, handbrake, boost, dt, world, particles, skids, rainSlip) {
     if (v.destroyed) {
       v.vx *= Math.pow(0.12, dt);
       v.vy *= Math.pow(0.12, dt);
       v.x += v.vx * dt;
       v.y += v.vy * dt;
+      v.zHeight = Math.max(0, v.zHeight - 90 * dt);
+      return;
+    }
+
+    // Flyable Vice Maverick Helicopter flight model
+    if (v.isHeli) {
+      const flying = v.driver === 'player';
+      if (flying) {
+        v.rotorAngle += dt * 28;
+        const targetZ = handbrake ? 0 : (boost ? 115 : 88);
+        v.zHeight += (targetZ - v.zHeight) * Math.min(1, dt * 3.2);
+        v.angle += steer * v.turnRate * dt;
+        const fx = Math.cos(v.angle);
+        const fy = Math.sin(v.angle);
+        const thrust = boost ? v.accel * 1.3 : v.accel;
+        if (throttle !== 0) {
+          v.vx += fx * thrust * throttle * dt;
+          v.vy += fy * thrust * throttle * dt;
+        }
+        v.vx *= Math.pow(0.28, dt);
+        v.vy *= Math.pow(0.28, dt);
+        const spd = Math.hypot(v.vx, v.vy);
+        const cap = boost ? v.maxSpeed * 1.25 : v.maxSpeed;
+        if (spd > cap) {
+          v.vx = (v.vx / spd) * cap;
+          v.vy = (v.vy / spd) * cap;
+        }
+        v.x = Math.max(80, Math.min(world.WIDTH - 80, v.x + v.vx * dt));
+        v.y = Math.max(80, Math.min(world.HEIGHT - 80, v.y + v.vy * dt));
+        // Only collide with buildings when landed low (< 22)
+        if (v.zHeight < 22) {
+          world.resolveBuildingCollision(v, v.radius);
+        }
+      } else {
+        v.zHeight = Math.max(0, v.zHeight - 65 * dt);
+        if (v.zHeight > 2) v.rotorAngle += dt * 14;
+        v.vx *= Math.pow(0.12, dt);
+        v.vy *= Math.pow(0.12, dt);
+        v.x += v.vx * dt;
+        v.y += v.vy * dt;
+      }
       return;
     }
 
@@ -157,44 +220,38 @@ GTA6.Entities = (function () {
     // Nitro boost
     v.nitroActive = false;
     let accelBoost = 1;
-    let speedCap = v.maxSpeed;
-    if (boost && throttle > 0 && v.nitro > 4 && v.driver === 'player') {
+    let speedCap = v.flatTires ? v.maxSpeed * 0.54 : v.maxSpeed;
+    if (boost && throttle > 0 && v.nitro > 4 && v.driver === 'player' && !v.flatTires) {
       v.nitroActive = true;
       v.nitro = Math.max(0, v.nitro - 38 * dt);
       accelBoost = 1.65;
-      speedCap = v.maxSpeed * 1.32;
+      speedCap = v.maxSpeed * 1.34;
     } else {
       v.nitro = Math.min(100, v.nitro + 12 * dt);
     }
 
-    // Acceleration / Braking
     if (throttle > 0) {
       forwardSpeed += v.accel * accelBoost * throttle * dt;
     } else if (throttle < 0) {
-      if (forwardSpeed > 35) {
-        forwardSpeed += v.accel * 1.45 * throttle * dt;
-      } else {
-        forwardSpeed += v.accel * 0.58 * throttle * dt;
-      }
+      if (forwardSpeed > 35) forwardSpeed += v.accel * 1.45 * throttle * dt;
+      else forwardSpeed += v.accel * 0.58 * throttle * dt;
     } else {
       forwardSpeed *= Math.pow(v.isBoat ? 0.35 : 0.45, dt);
     }
 
-    // Handbrake slows forward slightly & loosens lateral grip for drifting
-    if (handbrake) {
-      forwardSpeed *= Math.pow(0.32, dt);
-    }
-
+    if (handbrake) forwardSpeed *= Math.pow(0.32, dt);
     forwardSpeed = Math.max(-v.maxSpeed * 0.38, Math.min(speedCap, forwardSpeed));
 
-    // Steering scales with speed
     const speedFactor = Math.min(1, Math.abs(forwardSpeed) / 140);
     const dirSign = forwardSpeed >= -10 ? 1 : -1;
-    const turnMult = handbrake ? 1.42 : 1.0;
-    v.angle += steer * v.turnRate * turnMult * speedFactor * dirSign * dt;
+    const turnMult = handbrake ? 1.44 : 1.0;
+    const wobble = v.flatTires ? Math.sin(performance.now() * 0.015) * 0.45 : 0;
+    v.angle += (steer + wobble) * v.turnRate * turnMult * speedFactor * dirSign * dt;
 
-    // Lateral friction (drift physics!)
-    const gripFactor = handbrake ? 0.35 : (v.isBoat ? 0.55 : v.grip);
+    // Wet road rain slip & flat tire grip loss!
+    const slipPenalty = (rainSlip || 0) * 0.24 + (v.flatTires ? 0.36 : 0);
+    const baseGrip = handbrake ? 0.34 : (v.isBoat ? 0.56 : v.grip);
+    const gripFactor = Math.max(0.18, baseGrip - slipPenalty);
     lateralSpeed *= Math.pow(1 - gripFactor, dt * 8);
 
     const nfx = Math.cos(v.angle);
@@ -205,9 +262,8 @@ GTA6.Entities = (function () {
     v.vx = nfx * forwardSpeed + nrx * lateralSpeed;
     v.vy = nfy * forwardSpeed + nry * lateralSpeed;
 
-    v.drifting = !v.isBoat && (Math.abs(lateralSpeed) > 78 || (handbrake && Math.abs(forwardSpeed) > 120));
+    v.drifting = !v.isBoat && (Math.abs(lateralSpeed) > 74 || (handbrake && Math.abs(forwardSpeed) > 115) || (v.flatTires && Math.abs(forwardSpeed) > 95));
 
-    // Stunt jump vertical arc
     if (v.stuntAirTime > 0) {
       v.stuntAirTime = Math.max(0, v.stuntAirTime - dt);
       v.zHeight = Math.sin((v.stuntAirTime / 0.85) * Math.PI) * 52;
@@ -220,7 +276,6 @@ GTA6.Entities = (function () {
     v.x += v.vx * dt;
     v.y += v.vy * dt;
 
-    // Medium restriction: boats stay on water, land vehicles stay off water
     if (v.isBoat) {
       if (!world.isRawWater(v.x, v.y) || world.isOnPier(v.x, v.y)) {
         v.x = prevX;
@@ -228,33 +283,29 @@ GTA6.Entities = (function () {
         v.vx *= -0.25;
         v.vy *= -0.25;
       }
-      // Boat wake spray
-      if (Math.hypot(v.vx, v.vy) > 65 && Math.random() < 0.75) {
+      if (Math.hypot(v.vx, v.vy) > 65 && Math.random() < 0.78) {
         particles.push({
           x: v.x - nfx * (v.w * 0.48) + (Math.random() - 0.5) * 10,
           y: v.y - nfy * (v.w * 0.48) + (Math.random() - 0.5) * 10,
           vx: -v.vx * 0.15 + (Math.random() - 0.5) * 24,
           vy: -v.vy * 0.15 + (Math.random() - 0.5) * 24,
-          r: 4 + Math.random() * 5,
-          life: 0.45,
-          maxLife: 0.45,
-          color: 'rgba(210, 250, 255, 0.75)'
+          r: (v.isJetSki ? 3 : 4.5) + Math.random() * 4.5,
+          life: 0.42,
+          maxLife: 0.42,
+          color: 'rgba(210, 250, 255, 0.78)'
         });
       }
     } else {
-      // Beach sand gentle drag
       if (world.isBeach(v.x, v.y)) {
         v.vx *= Math.pow(0.58, dt);
         v.vy *= Math.pow(0.58, dt);
       }
-      // Keep land vehicles from sinking into deep water (bounce back gently off shoreline)
       if (v.zHeight < 5 && world.isWater(v.x, v.y)) {
         v.x = prevX;
         v.y = prevY;
         v.vx *= -0.3;
         v.vy *= -0.3;
       }
-      // Building collisions
       const hitWall = world.resolveBuildingCollision(v, v.radius);
       if (hitWall) {
         const impact = Math.hypot(v.vx, v.vy);
@@ -277,6 +328,22 @@ GTA6.Entities = (function () {
         v.vx *= 0.45;
         v.vy *= 0.45;
       }
+    }
+
+    // Flat tire rim sparks!
+    if (v.flatTires && Math.hypot(v.vx, v.vy) > 55 && Math.random() < 0.7) {
+      const rearX = v.x - nfx * (v.w * 0.34);
+      const rearY = v.y - nfy * (v.w * 0.34);
+      particles.push({
+        x: rearX + (Math.random() - 0.5) * 14,
+        y: rearY + (Math.random() - 0.5) * 14,
+        vx: -v.vx * 0.3 + (Math.random() - 0.5) * 80,
+        vy: -v.vy * 0.3 + (Math.random() - 0.5) * 80,
+        r: 2.2,
+        life: 0.22,
+        maxLife: 0.22,
+        color: Math.random() > 0.4 ? '#ffe082' : '#ff6b35'
+      });
     }
 
     // Drift tire skid marks & smoke
@@ -355,6 +422,7 @@ GTA6.Entities = (function () {
     createVehicle,
     createPed,
     createHelicopter,
+    createSpikeStrip,
     updateVehiclePhysics
   };
 })();

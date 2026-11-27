@@ -1,4 +1,4 @@
-// Procedural Web Audio Engine — Radio Stations, Engine, Sirens, Weapons, Explosions
+// Procedural Web Audio Engine — Radio, Engine, Sirens, Tire Screech, Rain/Thunder, Ocean Surf, Police Scanner & SFX
 window.GTA6 = window.GTA6 || {};
 
 GTA6.Audio = (function () {
@@ -8,8 +8,13 @@ GTA6.Audio = (function () {
   let sfxGain = null;
   let engineOsc = null;
   let engineGain = null;
+  let heliOsc = null;
+  let heliGain = null;
   let sirenOsc = null;
   let sirenGain = null;
+  let screechGain = null;
+  let rainGain = null;
+  let surfGain = null;
   let muted = false;
   let initialized = false;
 
@@ -24,7 +29,27 @@ GTA6.Audio = (function () {
   let radioActive = false;
   let stepIndex = 0;
   let nextNoteTime = 0;
-  let radioTimer = null;
+
+  function createLoopingNoise(filterType, freq, q) {
+    const bufLen = ctx.sampleRate * 2;
+    const buffer = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufLen; i++) data[i] = Math.random() * 2 - 1;
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = filterType;
+    filter.frequency.value = freq;
+    if (q) filter.Q.value = q;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.0;
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(sfxGain);
+    src.start();
+    return { src, filter, gain };
+  }
 
   function init() {
     if (initialized) {
@@ -47,7 +72,7 @@ GTA6.Audio = (function () {
     sfxGain.gain.value = 0.72;
     sfxGain.connect(masterGain);
 
-    // Continuous Engine Hum
+    // Engine hum
     engineOsc = ctx.createOscillator();
     engineOsc.type = 'sawtooth';
     engineOsc.frequency.value = 55;
@@ -61,7 +86,21 @@ GTA6.Audio = (function () {
     engineGain.connect(sfxGain);
     engineOsc.start();
 
-    // Continuous Police Siren
+    // Helicopter rotor chop
+    heliOsc = ctx.createOscillator();
+    heliOsc.type = 'triangle';
+    heliOsc.frequency.value = 24;
+    const heliFilter = ctx.createBiquadFilter();
+    heliFilter.type = 'lowpass';
+    heliFilter.frequency.value = 95;
+    heliGain = ctx.createGain();
+    heliGain.gain.value = 0.0;
+    heliOsc.connect(heliFilter);
+    heliFilter.connect(heliGain);
+    heliGain.connect(sfxGain);
+    heliOsc.start();
+
+    // Police siren
     sirenOsc = ctx.createOscillator();
     sirenOsc.type = 'triangle';
     sirenOsc.frequency.value = 640;
@@ -71,9 +110,14 @@ GTA6.Audio = (function () {
     sirenGain.connect(sfxGain);
     sirenOsc.start();
 
+    // Continuous Ambient Channels: Tire Screech, Tropical Rain, Ocean Surf
+    screechGain = createLoopingNoise('bandpass', 2400, 7.5).gain;
+    rainGain = createLoopingNoise('bandpass', 1650, 0.8).gain;
+    surfGain = createLoopingNoise('lowpass', 360, 0.7).gain;
+
     initialized = true;
     nextNoteTime = ctx.currentTime + 0.05;
-    radioTimer = setInterval(scheduleRadio, 60);
+    setInterval(scheduleRadio, 60);
   }
 
   function setMuted(m) {
@@ -84,13 +128,8 @@ GTA6.Audio = (function () {
     return muted;
   }
 
-  function toggleMute() {
-    return setMuted(!muted);
-  }
-
-  function isMuted() {
-    return muted;
-  }
+  function toggleMute() { return setMuted(!muted); }
+  function isMuted() { return muted; }
 
   function setRadioActive(active) {
     radioActive = active;
@@ -108,15 +147,12 @@ GTA6.Audio = (function () {
     return STATIONS[currentStation];
   }
 
-  function getStation() {
-    return STATIONS[currentStation];
-  }
+  function getStation() { return STATIONS[currentStation]; }
 
   function scheduleRadio() {
     if (!initialized || !ctx || muted || !radioActive) return;
     const st = STATIONS[currentStation];
     if (st.genre === 'off') return;
-
     const secondsPer16th = (60 / st.bpm) / 4;
     while (nextNoteTime < ctx.currentTime + 0.18) {
       playRadioStep(st.genre, stepIndex, nextNoteTime);
@@ -127,18 +163,14 @@ GTA6.Audio = (function () {
 
   function playRadioStep(genre, step, t) {
     if (genre === 'synthwave') {
-      // Driving 80s Miami Vice synth bass + neon arp + gated snare
       const bassNotes = [55, 55, 65.41, 55, 73.42, 73.42, 65.41, 49];
       const bassFreq = bassNotes[Math.floor(step / 4) % bassNotes.length];
-      if (step % 2 === 0) {
-        tone(bassFreq, t, 0.11, 'sawtooth', 0.26, radioGain, 380);
-      }
+      if (step % 2 === 0) tone(bassFreq, t, 0.11, 'sawtooth', 0.26, radioGain, 380);
       const arp = [220, 261.63, 329.63, 392, 440, 392, 329.63, 261.63];
       tone(arp[step % arp.length] * (step >= 16 ? 1.122 : 1), t, 0.09, 'triangle', 0.12, radioGain, 1800);
       if (step % 4 === 0) kick(t, 0.32, radioGain);
       if (step % 8 === 4) snare(t, 0.18, radioGain);
     } else if (genre === 'hiphop') {
-      // 305 Miami trap 808 groove
       const subNotes = [46.25, 46.25, 55, 41.2];
       const sub = subNotes[Math.floor(step / 8) % subNotes.length];
       if (step % 8 === 0 || step % 8 === 3) {
@@ -152,7 +184,6 @@ GTA6.Audio = (function () {
         chord.forEach(f => tone(f, t, 0.25, 'triangle', 0.09, radioGain, 1100));
       }
     } else if (genre === 'tropical') {
-      // Leonida sunset beach vibes
       const chords = [
         [261.63, 329.63, 392.0],
         [293.66, 349.23, 440.0],
@@ -160,12 +191,8 @@ GTA6.Audio = (function () {
         [220.0, 261.63, 329.63]
       ];
       const c = chords[Math.floor(step / 8) % chords.length];
-      if (step % 4 === 2) {
-        c.forEach(f => tone(f, t, 0.16, 'sine', 0.11, radioGain, 1600));
-      }
-      if (step % 8 === 0 || step % 8 === 6) {
-        tone(c[0] / 2, t, 0.22, 'triangle', 0.22, radioGain, 320);
-      }
+      if (step % 4 === 2) c.forEach(f => tone(f, t, 0.16, 'sine', 0.11, radioGain, 1600));
+      if (step % 8 === 0 || step % 8 === 6) tone(c[0] / 2, t, 0.22, 'triangle', 0.22, radioGain, 320);
       if (step % 4 === 0) kick(t, 0.24, radioGain);
       if (step % 2 === 1) hat(t, 0.05, radioGain);
     }
@@ -225,23 +252,37 @@ GTA6.Audio = (function () {
     src.start(t);
   }
 
-  function snare(t, vol, dest) {
-    noiseBurst(t, 0.12, vol, dest, 1400, 'bandpass');
-  }
+  function snare(t, vol, dest) { noiseBurst(t, 0.12, vol, dest, 1400, 'bandpass'); }
+  function hat(t, vol, dest) { noiseBurst(t, 0.04, vol, dest, 6500, 'highpass'); }
 
-  function hat(t, vol, dest) {
-    noiseBurst(t, 0.04, vol, dest, 6500, 'highpass');
-  }
-
-  function updateContinuous(speedRatio, inVehicle, sirenIntensity, timeSec) {
+  function updateContinuous(opts) {
     if (!initialized || !ctx) return;
     const now = ctx.currentTime;
-    if (inVehicle && !muted) {
-      const targetFreq = 48 + Math.min(1.4, speedRatio) * 125;
+    const {
+      speedRatio = 0,
+      inVehicle = false,
+      inHeli = false,
+      sirenIntensity = 0,
+      driftIntensity = 0,
+      rainIntensity = 0,
+      surfIntensity = 0,
+      timeSec = 0
+    } = opts || {};
+
+    if (inVehicle && !inHeli && !muted) {
+      const targetFreq = 48 + Math.min(1.5, speedRatio) * 130;
       engineOsc.frequency.setTargetAtTime(targetFreq, now, 0.06);
       engineGain.gain.setTargetAtTime(0.08 + Math.min(1, speedRatio) * 0.09, now, 0.08);
     } else {
       engineGain.gain.setTargetAtTime(0.0, now, 0.08);
+    }
+
+    if (inHeli && !muted) {
+      const chop = 18 + Math.sin(timeSec * 36) * 4 + speedRatio * 8;
+      heliOsc.frequency.setTargetAtTime(chop, now, 0.04);
+      heliGain.gain.setTargetAtTime(0.18, now, 0.1);
+    } else {
+      heliGain.gain.setTargetAtTime(0.0, now, 0.1);
     }
 
     if (sirenIntensity > 0.05 && !muted) {
@@ -251,28 +292,36 @@ GTA6.Audio = (function () {
     } else {
       sirenGain.gain.setTargetAtTime(0.0, now, 0.08);
     }
+
+    // Tire screech during drifts
+    const targetScreech = !muted && driftIntensity > 0.05 ? Math.min(0.13, driftIntensity * 0.13) : 0;
+    screechGain.gain.setTargetAtTime(targetScreech, now, 0.05);
+
+    // Tropical Rain Ambience
+    const targetRain = !muted ? rainIntensity * 0.085 : 0;
+    rainGain.gain.setTargetAtTime(targetRain, now, 0.25);
+
+    // Ocean Surf Swell along Vice Beach
+    const surfWave = 0.55 + Math.sin(timeSec * 0.75) * 0.45;
+    const targetSurf = !muted ? surfIntensity * surfWave * 0.11 : 0;
+    surfGain.gain.setTargetAtTime(targetSurf, now, 0.2);
   }
 
   function playShot(weaponId) {
     if (!initialized || !ctx || muted) return;
     const t = ctx.currentTime;
     if (weaponId === 0) {
-      // Melee swoosh
       noiseBurst(t, 0.08, 0.16, sfxGain, 500, 'bandpass');
     } else if (weaponId === 1) {
-      // Pistol
       noiseBurst(t, 0.11, 0.28, sfxGain, 900, 'bandpass');
       kick(t, 0.25, sfxGain);
     } else if (weaponId === 2) {
-      // SMG
       noiseBurst(t, 0.07, 0.22, sfxGain, 1500, 'bandpass');
       tone(190, t, 0.05, 'square', 0.12, sfxGain, 900);
     } else if (weaponId === 3) {
-      // Shotgun
       noiseBurst(t, 0.22, 0.42, sfxGain, 620, 'lowpass');
       kick(t, 0.4, sfxGain);
     } else {
-      // RPG launch
       noiseBurst(t, 0.35, 0.32, sfxGain, 450, 'bandpass');
       tone(120, t, 0.3, 'sawtooth', 0.2, sfxGain, 400);
     }
@@ -293,6 +342,30 @@ GTA6.Audio = (function () {
     g.connect(sfxGain);
     osc.start(t);
     osc.stop(t + 0.62);
+  }
+
+  function playThunder() {
+    if (!initialized || !ctx || muted) return;
+    const t = ctx.currentTime;
+    noiseBurst(t, 1.4, 0.35, sfxGain, 180, 'lowpass');
+    tone(52, t, 1.1, 'sawtooth', 0.18, sfxGain, 110);
+  }
+
+  function playPoliceScanner() {
+    if (!initialized || !ctx || muted) return;
+    const t = ctx.currentTime;
+    // Classic VCPD radio squelch + 2 dispatch tones + static chirp
+    noiseBurst(t, 0.08, 0.16, sfxGain, 2600, 'bandpass');
+    tone(1180, t + 0.06, 0.09, 'sine', 0.14, sfxGain);
+    tone(880, t + 0.16, 0.11, 'sine', 0.14, sfxGain);
+    noiseBurst(t + 0.3, 0.12, 0.12, sfxGain, 2200, 'bandpass');
+  }
+
+  function playTirePop() {
+    if (!initialized || !ctx || muted) return;
+    const t = ctx.currentTime;
+    noiseBurst(t, 0.18, 0.45, sfxGain, 1400, 'bandpass');
+    kick(t, 0.32, sfxGain);
   }
 
   function playHorn() {
@@ -324,8 +397,7 @@ GTA6.Audio = (function () {
   function playMissionPassed() {
     if (!initialized || !ctx || muted) return;
     const t = ctx.currentTime;
-    const notes = [261.63, 329.63, 392.0, 523.25, 659.25];
-    notes.forEach((f, i) => {
+    [261.63, 329.63, 392.0, 523.25, 659.25].forEach((f, i) => {
       tone(f, t + i * 0.11, 0.42, 'triangle', 0.22, sfxGain, 2400);
     });
   }
@@ -361,6 +433,9 @@ GTA6.Audio = (function () {
     updateContinuous,
     playShot,
     playExplosion,
+    playThunder,
+    playPoliceScanner,
+    playTirePop,
     playHorn,
     playCrash,
     playCash,
