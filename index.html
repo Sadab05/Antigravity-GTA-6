@@ -3,26 +3,47 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Grand Theft Auto VI — Vice City / Leonida</title>
+  <title>Grand Theft Auto VI — 3D Vice City / Leonida</title>
   <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three/build/three.module.js",
+      "three/addons/": "./vendor/three/examples/jsm/"
+    }
+  }
+  </script>
 </head>
 <body>
-  <!-- Main 2.5D Game Viewport -->
-  <canvas id="gameCanvas"></canvas>
+  <!-- Full-Screen 3D WebGL Viewport -->
+  <div id="webglRoot"></div>
 
-  <!-- Splash / Title Screen -->
+  <!-- Heavy Sniper Scope Overlay -->
+  <div id="sniperScope" class="sniper-scope hidden">
+    <div class="scope-ring"></div>
+    <div class="scope-line-h"></div>
+    <div class="scope-line-v"></div>
+  </div>
+
+  <!-- Center 3D Aim Crosshair + Hit-Marker -->
+  <div id="crosshair" class="crosshair hidden">
+    <span class="ch-dot"></span>
+    <span id="hitMarker" class="hit-marker hidden">✕</span>
+  </div>
+
+  <!-- Splash / Title Screen (Animated 3D Drone Flyover behind!) -->
   <div id="splashScreen" class="overlay splash-overlay">
     <div class="splash-card">
-      <div class="vice-badge">STATE OF LEONIDA • VICE CITY • ULTIMATE EDITION</div>
+      <div class="vice-badge">FULL 3D WEBGL • STATE OF LEONIDA • VICE CITY</div>
       <div class="logo-wrap">
         <div class="logo-gta">GRAND THEFT AUTO</div>
         <div class="logo-vi">
           <span class="vi-roman">VI</span>
-          <span class="vi-sub">VICE EDITION</span>
+          <span class="vi-sub">3D VICE EDITION</span>
         </div>
       </div>
       <p class="splash-tagline">
-        Switch live between <strong>Lucia</strong> &amp; <strong>Jason</strong> (with Co-Op Partner AI!), pilot <strong>Vice Maverick Helicopters</strong> &amp; Jet Skis, battle VCPD spike strips through tropical storms, buy properties, tune custom neon rides, and pull off the Leonida Grand Score.
+        Explore a living <strong>3D Vice City</strong> with real-time Neon Bloom, 6-speed drift &amp; ramp physics, <strong>Lucia &amp; Jason</strong> Co-Op AI &amp; dialogue, flyable 3D Maverick Helicopters, Heavy Sniper &amp; Remote C4, <strong>Vice Auto Customs</strong>, and the multi-approach <strong>Vice Reserve Bank Heist</strong>.
       </p>
 
       <div class="character-cards">
@@ -43,50 +64,51 @@
       </div>
 
       <div class="splash-actions">
-        <button id="playBtn" class="btn-primary">PLAY — ENTER VICE CITY</button>
+        <button id="playBtn" class="btn-primary">PLAY — ENTER 3D VICE CITY</button>
         <button id="continueBtn" class="btn-secondary hidden">CONTINUE SAVED GAME</button>
       </div>
 
       <div class="controls-strip">
         <span><kbd>WASD</kbd> Move / Drive / Fly</span>
-        <span><kbd>F</kbd> Vehicle / Interior / Buy</span>
-        <span><kbd>Click</kbd> Shoot</span>
+        <span><kbd>F</kbd> Enter Vehicle / Buy</span>
+        <span><kbd>Click</kbd> Shoot / Plant C4</span>
+        <span><kbd>Z</kbd> Detonate C4</span>
+        <span><kbd>C</kbd> Camera View</span>
         <span><kbd>Hold X</kbd> Weapon Wheel</span>
+        <span><kbd>Caps</kbd> Slow-Mo Focus</span>
+        <span><kbd>Ctrl</kbd> Dodge Roll</span>
         <span><kbd>B</kbd> Vice Phone</span>
-        <span><kbd>G</kbd> Partner Follow</span>
-        <span><kbd>Tab</kbd> Switch Lucia &harr; Jason</span>
-        <span><kbd>V</kbd> Weather</span>
-        <span><kbd>M</kbd> A* GPS Map</span>
-        <span>🎮 Gamepad Ready</span>
+        <span><kbd>F9</kbd> Photo Mode</span>
       </div>
     </div>
   </div>
 
   <!-- In-Game HUD -->
   <div id="hud" class="hud hidden">
-    <!-- Top Left: Active Mission & Objective -->
+    <!-- Top Left: Active Mission & Partner AI -->
     <div id="missionBox" class="hud-panel mission-panel">
       <div class="mission-header">
         <span id="missionTag" class="mission-tag">MISSION 1</span>
         <span id="missionTitle" class="mission-title">Welcome to Vice</span>
       </div>
-      <div id="missionObjective" class="mission-objective">Steal a sports car on Ocean Drive</div>
+      <div id="missionObjective" class="mission-objective">Steal the pink Cheetah Vice on Ocean Drive</div>
       <div id="missionProgressWrap" class="mission-progress hidden">
         <div id="missionProgressFill" class="mission-progress-fill"></div>
       </div>
       <div class="mission-sub-row">
-        <button id="partnerBtn" class="mini-pill active" title="Toggle Co-Op Partner AI (G)">🤝 PARTNER: FOLLOW [G]</button>
+        <button id="partnerBtn" class="mini-pill active" title="Toggle Partner Co-Op AI (G)">🤝 PARTNER: FOLLOW [G]</button>
+        <span id="c4Pill" class="mini-pill hidden">💣 C4 ARMED [Z]</span>
         <span id="gamepadPill" class="mini-pill hidden">🎮 PAD</span>
       </div>
     </div>
 
-    <!-- Top Center: District / Radio / Stunt Toast -->
+    <!-- Top Center: District / Radio / Stunt Banner -->
     <div id="centerBanner" class="center-banner hidden">
       <div id="bannerTitle" class="banner-title">OCEAN BEACH</div>
       <div id="bannerSub" class="banner-sub">VICE CITY</div>
     </div>
 
-    <!-- Top Right: Wanted Stars, Cash, Character, Weather, Phone, Weapon, Clock -->
+    <!-- Top Right: Character, Camera, Weather, Clock, Phone, Wanted Stars, Cash, Weapon -->
     <div class="top-right-stack">
       <div class="hud-row">
         <div id="charBadge" class="char-badge lucia">
@@ -94,19 +116,17 @@
           <span id="charBadgeName">LUCIA</span>
           <span class="char-hint">[TAB]</span>
         </div>
-        <div id="weatherPill" class="clock-pill" title="Cycle Weather (V)">☀ CLEAR</div>
-        <div id="clockDisplay" class="clock-pill">18:45</div>
+        <button id="camPill" class="clock-pill clickable" title="Switch Camera View (C)">🎥 CHASE</button>
+        <button id="weatherPill" class="clock-pill clickable" title="Cycle Weather (V)">☀ CLEAR</button>
+        <div id="clockDisplay" class="clock-pill">18:15</div>
         <button id="phoneBtn" class="icon-btn" title="Open Vice Phone (B)">📱</button>
+        <button id="photoBtn" class="icon-btn" title="Photo Mode (F9)">📷</button>
         <button id="muteBtn" class="icon-btn" title="Mute / Unmute Audio (N)">🔊</button>
-        <button id="pauseBtn" class="icon-btn" title="Menu & Cheats (Esc)">☰</button>
+        <button id="pauseBtn" class="icon-btn" title="Menu, Skills & Cheats (Esc)">☰</button>
       </div>
 
-      <div id="wantedStars" class="wanted-stars" aria-label="Wanted Level">
-        <span class="star">★</span>
-        <span class="star">★</span>
-        <span class="star">★</span>
-        <span class="star">★</span>
-        <span class="star">★</span>
+      <div id="wantedStars" class="wanted-stars">
+        <span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span><span class="star">★</span>
       </div>
 
       <div id="cashDisplay" class="cash-display">$2,500</div>
@@ -120,53 +140,54 @@
           <button class="w-slot" data-w="0">1<small>Fist</small></button>
           <button class="w-slot active" data-w="1">2<small>Pistol</small></button>
           <button class="w-slot" data-w="2">3<small>SMG</small></button>
-          <button class="w-slot" data-w="3">4<small>Shotgun</small></button>
-          <button class="w-slot" data-w="4">5<small>RPG</small></button>
+          <button class="w-slot" data-w="3">4<small>Shot</small></button>
+          <button class="w-slot" data-w="4">5<small>Snip</small></button>
+          <button class="w-slot" data-w="5">6<small>C4</small></button>
+          <button class="w-slot" data-w="6">7<small>RPG</small></button>
         </div>
       </div>
     </div>
 
-    <!-- Bottom Left: Minimap Frame + Health / Armor / Nitro Bars -->
+    <!-- Bottom Left: Minimap + Health / Armor / Focus / Nitro Bars -->
     <div class="radar-stack">
       <div class="minimap-frame">
-        <canvas id="minimapCanvas" width="210" height="160"></canvas>
+        <canvas id="minimapCanvas" width="214" height="164"></canvas>
         <div id="districtLabel" class="minimap-district">OCEAN BEACH</div>
-        <button id="openMapBtn" class="minimap-expand" title="Full Map (M)">M</button>
+        <button id="openMapBtn" class="minimap-expand" title="Full A* Map (M)">M</button>
       </div>
       <div class="stat-bars">
-        <div class="stat-bar health">
-          <div id="healthFill" class="stat-fill" style="width: 100%"></div>
-        </div>
-        <div class="stat-bar armor">
-          <div id="armorFill" class="stat-fill" style="width: 60%"></div>
-        </div>
-        <div class="stat-bar nitro">
-          <div id="nitroFill" class="stat-fill" style="width: 100%"></div>
-        </div>
+        <div class="stat-bar health" title="Health"><div id="healthFill" class="stat-fill" style="width:100%"></div></div>
+        <div class="stat-bar armor" title="Armor"><div id="armorFill" class="stat-fill" style="width:60%"></div></div>
+        <div class="stat-bar focus" title="Vice Sense Focus (CapsLock)"><div id="focusFill" class="stat-fill" style="width:100%"></div></div>
+        <div class="stat-bar nitro" title="Stamina / Nitro"><div id="nitroFill" class="stat-fill" style="width:100%"></div></div>
       </div>
     </div>
 
-    <!-- Bottom Center: Contextual Interaction Prompt -->
+    <!-- Bottom Center: Dialogue Subtitles & Context Interaction Prompt -->
+    <div id="dialogueBox" class="dialogue-box hidden">
+      <span id="dialogueSpeaker" class="dialogue-speaker">LUCIA</span>
+      <span id="dialogueText" class="dialogue-text"></span>
+    </div>
     <div id="interactPrompt" class="interact-prompt hidden">
-      Press <kbd>F</kbd> to steal Cheetah Vice
+      Press <kbd>F</kbd> to drive Cheetah Vice
     </div>
 
-    <!-- Bottom Right: Speedometer & Radio (Visible in Vehicle) -->
+    <!-- Bottom Right: 6-Speed Tachometer, Gear, Speedometer & Radio -->
     <div id="vehicleHud" class="vehicle-hud hidden">
       <div class="speedo-top">
         <span id="vehicleName" class="veh-name">CHEETAH VICE</span>
         <span id="radioName" class="radio-pill">♪ FLASHBACK 86.5 FM</span>
       </div>
       <div class="speedo-main">
+        <span id="gearBadge" class="gear-badge">1</span>
         <span id="speedValue" class="speed-num">0</span>
         <span id="speedUnit" class="speed-unit">MPH</span>
-        <div class="veh-hp-wrap">
-          <div id="vehHpFill" class="veh-hp-fill" style="width: 100%"></div>
-        </div>
+        <div class="veh-hp-wrap"><div id="vehHpFill" class="veh-hp-fill" style="width:100%"></div></div>
       </div>
+      <div class="rpm-bar"><div id="rpmFill" class="rpm-fill" style="width:20%"></div></div>
     </div>
 
-    <!-- Interactive Vice Smartphone (Toggle with B) -->
+    <!-- Interactive Vice Phone (Toggle with B) -->
     <div id="vicePhone" class="vice-phone hidden">
       <div class="phone-notch"><span>VICE NET 5G</span><button id="closePhoneBtn" class="phone-x">✕</button></div>
       <div class="phone-header">
@@ -176,59 +197,99 @@
       <div class="phone-apps">
         <button class="phone-app" data-app="mechanic">🏎️ <span>Mechanic Car Delivery <em>$500</em></span></button>
         <button class="phone-app" data-app="bribe">⭐ <span>Bribe VCPD (Clear Stars) <em>$1,500</em></span></button>
-        <button class="phone-app" data-app="properties">🏢 <span id="phonePropLabel">Properties (0/3 Owned)</span></button>
-        <button class="phone-app" data-app="weather">⛈️ <span id="phoneWeatherLabel">Weather: Clear</span></button>
-        <button class="phone-app" data-app="partner">🤝 <span id="phonePartnerLabel">Partner AI: Follow</span></button>
+        <button class="phone-app" data-app="event">🔥 <span>Trigger Random World Event</span></button>
+        <button class="phone-app" data-app="properties">🏢 <span id="phonePropLabel">Properties (0/3)</span></button>
+        <button class="phone-app" data-app="weather">⛈️ <span id="phoneWeatherLabel">Weather: CLEAR</span></button>
         <button class="phone-app" data-app="save">💾 <span>Save Game Progress</span></button>
       </div>
     </div>
 
-    <!-- Slow-Motion Radial Weapon Wheel (Hold X or Right-Click) -->
+    <!-- Slow-Motion 7-Weapon Radial Wheel (Hold X or Right-Click) -->
     <div id="weaponWheel" class="weapon-wheel hidden">
       <div class="wheel-center">
         <div id="wheelSelectedName" class="wheel-title">9MM PISTOL</div>
         <div class="wheel-hint">RELEASE TO EQUIP</div>
       </div>
       <button class="wheel-item" data-w="0" style="--ang:-90deg">👊<span>Fists</span></button>
-      <button class="wheel-item" data-w="1" style="--ang:-18deg">🔫<span>Pistol</span></button>
-      <button class="wheel-item" data-w="2" style="--ang:54deg">⚡<span>Vice SMG</span></button>
-      <button class="wheel-item" data-w="3" style="--ang:126deg">💥<span>Shotgun</span></button>
-      <button class="wheel-item" data-w="4" style="--ang:198deg">🚀<span>Neon RPG</span></button>
+      <button class="wheel-item" data-w="1" style="--ang:-38deg">🔫<span>Pistol</span></button>
+      <button class="wheel-item" data-w="2" style="--ang:13deg">⚡<span>SMG</span></button>
+      <button class="wheel-item" data-w="3" style="--ang:64deg">💥<span>Shotgun</span></button>
+      <button class="wheel-item" data-w="4" style="--ang:116deg">🎯<span>Sniper</span></button>
+      <button class="wheel-item" data-w="5" style="--ang:167deg">💣<span>C4</span></button>
+      <button class="wheel-item" data-w="6" style="--ang:218deg">🚀<span>RPG</span></button>
     </div>
 
-    <!-- Notification Feed -->
     <div id="toastStack" class="toast-stack"></div>
   </div>
 
-  <!-- Custom Garage Modal (Starfish Island Safehouse) -->
-  <div id="garageModal" class="overlay modal-overlay hidden">
-    <div class="pause-card" style="max-width:560px">
-      <div class="modal-header">
-        <div>
-          <h2>STARFISH CUSTOM GARAGE</h2>
-          <p class="modal-sub" id="garageVehLabel">Upgrade &amp; save your personal ride</p>
-        </div>
-        <button id="closeGarageBtn" class="btn-secondary">EXIT</button>
-      </div>
-      <div class="cheat-grid">
-        <button class="cheat-btn" data-upgrade="turbo">⚡ Twin-Turbo (+25% Speed) — $2,000</button>
-        <button class="cheat-btn" data-upgrade="armor">🛡️ Reinforced Armor (+60% HP) — $2,000</button>
-        <button class="cheat-btn" data-upgrade="glow_pink">💖 Neon Pink Underglow — $1,000</button>
-        <button class="cheat-btn" data-upgrade="glow_cyan">💠 Electric Cyan Underglow — $1,000</button>
-        <button class="cheat-btn" data-upgrade="glow_gold">✨ Sunset Gold Underglow — $1,000</button>
-        <button class="cheat-btn" data-upgrade="repair">🔧 Repair &amp; New Tires — $250</button>
-      </div>
-      <button id="savePersonalBtn" class="btn-primary btn-sm" style="margin-top:14px;width:100%">💾 SAVE AS PERSONAL MECHANIC CAR</button>
+  <!-- Freeze-Frame Photo Mode Bar (F9) -->
+  <div id="photoBar" class="photo-bar hidden">
+    <span>📷 <strong>PHOTO MODE</strong> — Drag mouse / WASD to orbit 3D camera</span>
+    <div class="photo-btns">
+      <button class="btn-secondary" data-filter="none">Clean</button>
+      <button class="btn-secondary" data-filter="sunset">Vice Sunset</button>
+      <button class="btn-secondary" data-filter="neon">Cyber Neon</button>
+      <button class="btn-secondary" data-filter="noir">Noir</button>
+      <button id="snapPhotoBtn" class="btn-primary btn-sm">SNAP PNG</button>
+      <button id="exitPhotoBtn" class="btn-secondary">EXIT [F9]</button>
     </div>
   </div>
 
-  <!-- Full-Screen Leonida Map Modal -->
+  <!-- Vice Reserve Heist Planning Board Modal -->
+  <div id="heistModal" class="overlay modal-overlay hidden">
+    <div class="pause-card" style="max-width:680px">
+      <div class="modal-header">
+        <div>
+          <h2>VICE RESERVE BANK — HEIST PLANNING BOARD</h2>
+          <p class="modal-sub">Choose how Lucia &amp; Jason hit Downtown's biggest vault ($65,000 Score)</p>
+        </div>
+      </div>
+      <div class="character-cards" style="max-width:100%;margin-bottom:6px">
+        <button class="char-pick active" id="heistStealthBtn" style="flex-direction:column;align-items:flex-start;padding:18px">
+          <div class="char-name" style="color:var(--cyan);font-size:16px">🕶️ STEALTH HACKER APPROACH</div>
+          <p class="char-role" style="margin-top:8px;line-height:1.5">Lucia bypasses the laser grid cleanly. Only a <strong>2-Star VCPD</strong> response + spawns a tuned Cyan Getaway Cheetah with bulletproof tires.</p>
+        </button>
+        <button class="char-pick" id="heistLoudBtn" style="flex-direction:column;align-items:flex-start;padding:18px">
+          <div class="char-name" style="color:var(--pink);font-size:16px">💥 LOUD ARMORED ASSAULT</div>
+          <p class="char-role" style="margin-top:8px;line-height:1.5">Jason blows the vault door fast with C4. Instant <strong>4-Star Lockdown</strong> + spawns an Armored Gruppe 6 Van + full heavy ammo!</p>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Vice Auto Customs 3D Rotating Garage Modal -->
+  <div id="customsModal" class="customs-drawer hidden">
+    <div class="modal-header">
+      <div>
+        <h2>VICE AUTO CUSTOMS</h2>
+        <p class="modal-sub" id="customsLabel">Live 3D Preview</p>
+      </div>
+      <button id="closeCustomsBtn" class="btn-secondary">DRIVE OUT</button>
+    </div>
+    <div class="cheat-grid">
+      <button class="cheat-btn" data-up="turbo">⚡ Twin-Turbo (+26% Speed) — $2k</button>
+      <button class="cheat-btn" data-up="armor">🛡️ Reinforced Armor (+65% HP) — $2k</button>
+      <button class="cheat-btn" data-up="tires">🛞 Bulletproof Tires — $1.5k</button>
+      <button class="cheat-btn" data-up="spoiler">🏁 Toggle GT Rear Spoiler — $500</button>
+      <button class="cheat-btn" data-up="paint_pink">🎨 Paint: Vice Magenta — $500</button>
+      <button class="cheat-btn" data-up="paint_cyan">🎨 Paint: Miami Cyan — $500</button>
+      <button class="cheat-btn" data-up="paint_gold">🎨 Paint: Sunset Gold — $500</button>
+      <button class="cheat-btn" data-up="paint_black">🎨 Paint: Midnight Stealth — $500</button>
+      <button class="cheat-btn" data-up="glow_pink">💖 Neon Pink Underglow — $1k</button>
+      <button class="cheat-btn" data-up="glow_cyan">💠 Neon Cyan Underglow — $1k</button>
+      <button class="cheat-btn" data-up="glow_gold">✨ Neon Gold Underglow — $1k</button>
+      <button class="cheat-btn" data-up="repair">🔧 Full Repair &amp; New Tires — $250</button>
+    </div>
+    <button id="savePersonalBtn" class="btn-primary btn-sm" style="margin-top:12px;width:100%">💾 SAVE AS PERSONAL MECHANIC CAR</button>
+  </div>
+
+  <!-- Full-Screen Leonida A* Road GPS Map Modal -->
   <div id="mapModal" class="overlay modal-overlay hidden">
     <div class="map-modal-card">
       <div class="modal-header">
         <div>
-          <h2>STATE OF LEONIDA — A* ROAD GPS</h2>
-          <p class="modal-sub">Click anywhere to set a turn-by-turn road-following GPS route.</p>
+          <h2>STATE OF LEONIDA — 3D A* ROAD GPS</h2>
+          <p class="modal-sub">Click anywhere to place a turn-by-turn road-following GPS route.</p>
         </div>
         <button id="closeMapBtn" class="btn-secondary">CLOSE [M]</button>
       </div>
@@ -239,7 +300,7 @@
         <span><i class="leg-dot" style="background:#00f0ff"></i> Pay 'n' Spray</span>
         <span><i class="leg-dot" style="background:#ff6b35"></i> Ammu-Nation</span>
         <span><i class="leg-dot" style="background:#38ef7d"></i> Safehouse / Owned</span>
-        <span><i class="leg-dot" style="background:#a855f7"></i> Garage / Properties</span>
+        <span><i class="leg-dot" style="background:#a855f7"></i> Vice Customs / Properties</span>
         <span><i class="leg-dot" style="background:#ffe082"></i> Helipads</span>
         <span><i class="leg-dot" style="background:#3a86ff"></i> VCPD HQ</span>
         <span><i class="leg-dot" style="background:#ff4d6d"></i> Hospital</span>
@@ -247,11 +308,11 @@
     </div>
   </div>
 
-  <!-- Pause & Classic GTA Cheats Modal -->
+  <!-- Pause, Skills & Classic GTA Cheats Modal -->
   <div id="pauseModal" class="overlay modal-overlay hidden">
     <div class="pause-card">
       <div class="modal-header">
-        <h2>VICE CITY MENU</h2>
+        <h2>3D VICE CITY MENU</h2>
         <div style="display:flex;gap:8px">
           <button id="resetSaveBtn" class="btn-secondary">NEW GAME</button>
           <button id="resumeBtn" class="btn-primary btn-sm">RESUME</button>
@@ -262,17 +323,16 @@
         <div class="pause-section">
           <h3>CONTROLS</h3>
           <ul class="controls-list">
-            <li><kbd>W A S D</kbd> / Arrows — Move, Drive &amp; Fly Heli</li>
-            <li><kbd>F</kbd> or <kbd>E</kbd> — Enter Vehicle / Interior / Buy Property</li>
-            <li><kbd>Left Click</kbd> / <kbd>J</kbd> — Fire Weapon (works in car!)</li>
-            <li><kbd>Hold X</kbd> / <kbd>Right Click</kbd> — Slow-Mo Weapon Wheel</li>
-            <li><kbd>Space</kbd> — Handbrake Drift / Land Heli</li>
-            <li><kbd>Shift</kbd> — Sprint / Nitro / Heli Boost</li>
-            <li><kbd>Tab</kbd> — Switch Lucia &harr; Jason &bull; <kbd>G</kbd> Partner AI</li>
-            <li><kbd>B</kbd> — Open Vice Phone &bull; <kbd>V</kbd> Cycle Weather</li>
-            <li><kbd>Q</kbd> — Radio &bull; <kbd>H</kbd> Horn &bull; <kbd>T</kbd> Time of Day</li>
-            <li><kbd>M</kbd> — Full A* GPS Map &bull; <kbd>N</kbd> Mute Audio</li>
-            <li>🎮 <strong>Gamepad:</strong> Sticks Move/Aim, RT Gas/Fire, Y Vehicle, A Drift</li>
+            <li><kbd>W A S D</kbd> — Move, Drive &amp; Fly Helicopter</li>
+            <li><kbd>Mouse</kbd> — Aim &amp; Look &bull; <kbd>C</kbd> — Chase / Hood / Cinematic Cam</li>
+            <li><kbd>F</kbd> or <kbd>E</kbd> — Enter Vehicle / Buy Property</li>
+            <li><kbd>Left Click</kbd> — Shoot / Plant C4 &bull; <kbd>Z</kbd> — Detonate C4</li>
+            <li><kbd>Right Click</kbd> / <kbd>Hold X</kbd> — Weapon Wheel (Sniper zooms!)</li>
+            <li><kbd>CapsLock</kbd> — Slow-Mo Vice Sense &bull; <kbd>Ctrl</kbd> — Dodge Roll</li>
+            <li><kbd>Space</kbd> — Drift / Land Heli &bull; <kbd>Shift</kbd> — Sprint / Nitro</li>
+            <li><kbd>Tab</kbd> — Switch Lucia &harr; Jason &bull; <kbd>G</kbd> — Partner AI</li>
+            <li><kbd>B</kbd> — Vice Phone &bull; <kbd>V</kbd> — Weather &bull; <kbd>T</kbd> — Time</li>
+            <li><kbd>Q</kbd> — Radio &bull; <kbd>M</kbd> — Map &bull; <kbd>F9</kbd> — Photo Mode</li>
           </ul>
         </div>
 
@@ -282,14 +342,14 @@
             <button class="cheat-btn" data-cheat="supercar">🏎️ Spawn Tuned Cheetah</button>
             <button class="cheat-btn" data-cheat="heli">🚁 Spawn Vice Maverick</button>
             <button class="cheat-btn" data-cheat="jetski">🌊 Spawn Beach Jet Ski</button>
-            <button class="cheat-btn" data-cheat="weapons">🔫 Full Arsenal + Ammo</button>
-            <button class="cheat-btn" data-cheat="hesoyam">💚 Health, Armor &amp; +$25k</button>
+            <button class="cheat-btn" data-cheat="weapons">🔫 Full 7-Weapon Arsenal</button>
+            <button class="cheat-btn" data-cheat="hesoyam">💚 Full Health, Armor &amp; +$25k</button>
             <button class="cheat-btn" data-cheat="clearstars">⭐ Clear Wanted Level</button>
             <button class="cheat-btn" data-cheat="fiveStars">🚨 Instant 5-Star Chaos</button>
             <button class="cheat-btn" data-cheat="storm">⛈️ Toggle Tropical Storm</button>
           </div>
 
-          <h3 style="margin-top:14px">CAREER STATS</h3>
+          <h3 style="margin-top:14px">SKILLS &amp; CAREER STATS</h3>
           <div id="statsSummary" class="stats-summary"></div>
         </div>
       </div>
@@ -302,11 +362,6 @@
     <div id="statusSub" class="status-sub">Ocean View Hospital patched you up (-$250)</div>
   </div>
 
-  <script defer src="js/audio.js"></script>
-  <script defer src="js/world.js"></script>
-  <script defer src="js/entities.js"></script>
-  <script defer src="js/missions.js"></script>
-  <script defer src="js/renderer.js"></script>
-  <script defer src="js/game.js"></script>
+  <script type="module" src="js/game3d.js"></script>
 </body>
 </html>
