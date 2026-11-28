@@ -2,7 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <title>Grand Theft Auto VI — 3D Vice City / Leonida</title>
   <link rel="stylesheet" href="css/style.css" />
   <script type="importmap">
@@ -120,6 +122,7 @@
         <button id="weatherPill" class="clock-pill clickable" title="Cycle Weather (V)">☀ CLEAR</button>
         <div id="clockDisplay" class="clock-pill">18:15</div>
         <button id="phoneBtn" class="icon-btn" title="Open Vice Phone (B)">📱</button>
+        <button id="touchToggleBtn" class="icon-btn" title="Toggle On-Screen Touch Controls">🕹️</button>
         <button id="photoBtn" class="icon-btn" title="Photo Mode (F9)">📷</button>
         <button id="muteBtn" class="icon-btn" title="Mute / Unmute Audio (N)">🔊</button>
         <button id="pauseBtn" class="icon-btn" title="Menu, Skills & Cheats (Esc)">☰</button>
@@ -220,6 +223,42 @@
     </div>
 
     <div id="toastStack" class="toast-stack"></div>
+
+    <!-- Mobile Multi-Touch Controls (Auto-shown on touch devices or toggled via 🕹️) -->
+    <div id="mobileControls" class="mobile-controls hidden">
+      <!-- Left Thumb Virtual Analog Joystick -->
+      <div id="touchStickZone" class="touch-stick-zone">
+        <div id="touchStickBase" class="touch-stick-base">
+          <div id="touchStickKnob" class="touch-stick-knob"></div>
+        </div>
+      </div>
+
+      <!-- Top-Center Quick Mobile Utility Pills -->
+      <div class="mobile-quick-row">
+        <button class="m-chip" id="mSwitchChar">LUCIA⇄JASON</button>
+        <button class="m-chip" id="mWheelBtn">WEAPONS</button>
+        <button class="m-chip" id="mFocusBtn">SLOW-MO</button>
+        <button class="m-chip hidden" id="mC4Btn">💣 BOOM</button>
+      </div>
+
+      <!-- Right Thumb: On-Foot Action Cluster -->
+      <div id="touchFootBtns" class="touch-action-cluster">
+        <button class="m-btn m-btn-sm m-interact" id="mEnterBtn">🚗 ENTER</button>
+        <button class="m-btn m-btn-sm" id="mRollBtn">ROLL</button>
+        <button class="m-btn m-btn-sm" id="mScopeBtn">🎯 AIM</button>
+        <button class="m-btn m-btn-fire" id="mFireBtn">FIRE</button>
+      </div>
+
+      <!-- Right Thumb: Driving & Flying Pedals Cluster -->
+      <div id="touchDriveBtns" class="touch-action-cluster hidden">
+        <button class="m-btn m-btn-sm m-interact" id="mExitBtn">🚪 EXIT</button>
+        <button class="m-btn m-btn-sm" id="mRadioBtn">♪ FM</button>
+        <button class="m-btn m-btn-sm m-nitro" id="mNitroBtn">🔥 BOOST</button>
+        <button class="m-btn m-btn-sm" id="mDriveFireBtn">🔫</button>
+        <button class="m-btn m-btn-pedal m-brake" id="mBrakeBtn">BRAKE<small>DRIFT</small></button>
+        <button class="m-btn m-btn-pedal m-gas" id="mGasBtn">GAS<small>FLY</small></button>
+      </div>
+    </div>
   </div>
 
   <!-- Freeze-Frame Photo Mode Bar (F9) -->

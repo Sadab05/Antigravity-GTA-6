@@ -90,13 +90,27 @@ const statusOverlay = document.getElementById('statusOverlay');
 const statusText = document.getElementById('statusText');
 const statusSub = document.getElementById('statusSub');
 
-// Initialize Three.js WebGL + Neon Bloom Composer!
+// Mobile Touch Controls DOM
+const mobileControls = document.getElementById('mobileControls');
+const touchToggleBtn = document.getElementById('touchToggleBtn');
+const touchStickZone = document.getElementById('touchStickZone');
+const touchStickKnob = document.getElementById('touchStickKnob');
+const touchFootBtns = document.getElementById('touchFootBtns');
+const touchDriveBtns = document.getElementById('touchDriveBtns');
+const mEnterBtn = document.getElementById('mEnterBtn');
+const mC4Btn = document.getElementById('mC4Btn');
+const mFocusBtn = document.getElementById('mFocusBtn');
+const mScopeBtn = document.getElementById('mScopeBtn');
+
+const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || window.innerWidth <= 900;
+
+// Initialize Three.js WebGL + Neon Bloom Composer (Optimized for Mobile GPUs!)
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.3, 2200);
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+const renderer = new THREE.WebGLRenderer({ antialias: !isTouchDevice, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
-renderer.shadowMap.enabled = true;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouchDevice ? 1.25 : 1.75));
+renderer.shadowMap.enabled = !isTouchDevice;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.12;
@@ -156,6 +170,29 @@ const world = new ViceWorld3D(scene);
 const keys = Object.create(null);
 const mouse = { down: false, rightDown: false, dx: 0, dy: 0, dragging: false };
 const padPrev = {};
+const touch = {
+  enabled: isTouchDevice,
+  moveX: 0,
+  moveY: 0,
+  gas: false,
+  brake: false,
+  nitro: false,
+  fire: false,
+  scoping: false,
+  stickId: null,
+  stickCx: 0,
+  stickCy: 0,
+  lookId: null,
+  lookX: 0,
+  lookY: 0
+};
+
+function setTouchMode(on) {
+  touch.enabled = on;
+  document.body.classList.toggle('touch-active', on);
+  mobileControls.classList.toggle('hidden', !on);
+}
+setTouchMode(isTouchDevice);
 
 const g = {
   scene,
@@ -582,6 +619,7 @@ function fireWeapon(shooter = g.player, overrideYaw = null, forceWId = null) {
     scene.add(mesh);
     g.c4Bombs.push({ x: bx, y: mesh.position.y, z: bz, attachVeh: attachVeh || null, mesh });
     c4Pill.classList.remove('hidden');
+    mC4Btn.classList.remove('hidden');
     toast(attachVeh ? `C4 planted on ${attachVeh.name}! Press [Z] to detonate!` : 'Remote C4 planted! Press [Z] to detonate!', 'pink');
     updateWeaponHud();
     return;
@@ -621,6 +659,7 @@ function detonateAllC4() {
     createExplosion3D(x, y, z, 24, 220);
   });
   c4Pill.classList.add('hidden');
+  mC4Btn.classList.add('hidden');
 }
 
 function contextInteract() {
@@ -890,13 +929,14 @@ function update(rawDt) {
   const down = keys['KeyS'] || keys['ArrowDown'];
   const left = keys['KeyA'] || keys['ArrowLeft'];
   const right = keys['KeyD'] || keys['ArrowRight'];
-  const boostKey = keys['ShiftLeft'] || keys['ShiftRight'] || (pad && pad.b);
-  const brakeKey = keys['Space'] || (pad && pad.a);
+  const boostKey = keys['ShiftLeft'] || keys['ShiftRight'] || touch.nitro || (pad && pad.b);
+  const brakeKey = keys['Space'] || (touch.brake && p.vehicle && (p.vehicle.isHeli || Math.abs(touch.moveX) > 0.35)) || (pad && pad.a);
 
   if (p.vehicle) {
     const v = p.vehicle;
-    const throttle = Math.max(-1, Math.min(1, ((up ? 1 : 0) - (down ? 1 : 0)) + (pad ? pad.rt - pad.lt : 0)));
-    const steer = Math.max(-1, Math.min(1, ((right ? 1 : 0) - (left ? 1 : 0)) + (pad ? pad.lx : 0)));
+    const touchThrottle = (touch.gas ? 1 : 0) - (touch.brake ? 1 : 0) + (Math.abs(touch.moveY) > 0.25 && !touch.gas && !touch.brake ? -touch.moveY : 0);
+    const throttle = Math.max(-1, Math.min(1, ((up ? 1 : 0) - (down ? 1 : 0)) + touchThrottle + (pad ? pad.rt - pad.lt : 0)));
+    const steer = Math.max(-1, Math.min(1, ((right ? 1 : 0) - (left ? 1 : 0)) + touch.moveX + (pad ? pad.lx : 0)));
     updateVehiclePhysics3D(v, throttle, steer, brakeKey, boostKey, dt, world, audio, spawnParticle, rainAmt);
     p.x = v.x; p.y = v.y; p.z = v.z; p.yaw = v.yaw;
 
@@ -954,23 +994,24 @@ function update(rawDt) {
     const camYaw = p.yaw + g.camOrbitYaw;
     const fwdX = Math.sin(camYaw), fwdZ = Math.cos(camYaw);
     const rightX = Math.cos(camYaw), rightZ = -Math.sin(camYaw);
-    const inFwd = ((up ? 1 : 0) - (down ? 1 : 0)) - (pad ? pad.ly : 0);
-    const inSide = ((right ? 1 : 0) - (left ? 1 : 0)) + (pad ? pad.lx : 0);
+    const inFwd = ((up ? 1 : 0) - (down ? 1 : 0)) - touch.moveY - (pad ? pad.ly : 0);
+    const inSide = ((right ? 1 : 0) - (left ? 1 : 0)) + touch.moveX + (pad ? pad.lx : 0);
 
     // Turn character gently with A/D if not mouse-dragging, or strafe-move smoothly
     let mx = fwdX * inFwd - rightX * inSide;
     let mz = fwdZ * inFwd - rightZ * inSide;
     const len = Math.hypot(mx, mz);
+    const autoSprint = touch.enabled && Math.hypot(touch.moveX, touch.moveY) > 0.85;
     let spd = p.crouching ? 6.5 : 10.5;
     if (p.dodgeTimer > 0) spd = 17.5;
-    else if (boostKey && len > 0.1 && p.stamina > 2) { spd = 16.5; p.stamina = Math.max(0, p.stamina - 28 * dt); }
+    else if ((boostKey || autoSprint) && len > 0.1 && p.stamina > 2) { spd = 16.5; p.stamina = Math.max(0, p.stamina - 28 * dt); }
     else p.stamina = Math.min(100, p.stamina + 20 * dt);
 
     if (len > 0.1) {
       mx /= Math.max(1, len); mz /= Math.max(1, len);
       const nx = p.x + mx * spd * dt, nz = p.z + mz * spd * dt;
       if (!world.isWater(nx, nz)) { p.x = nx; p.z = nz; }
-      if (!mouse.rightDown && p.weaponId !== 4) {
+      if (!mouse.rightDown && !touch.scoping && p.weaponId !== 4 && touch.lookId === null) {
         const targetYaw = Math.atan2(mx, mz);
         let diff = targetYaw - p.yaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -980,18 +1021,18 @@ function update(rawDt) {
     }
     world.resolveBuildingCollision(p, p.radius, p.y);
     p.y = world.getGroundY(p.x, p.z);
-    animateCharacter3D(p, len > 0.1, boostKey, dt);
+    animateCharacter3D(p, len > 0.1, boostKey || autoSprint, dt);
   }
 
-  // Sniper Scope Zoom Overlay (Right-Click while holding Sniper!)
-  const scoping = !p.vehicle && p.weaponId === 4 && mouse.rightDown;
+  // Sniper Scope Zoom Overlay (Right-Click or Mobile Aim Toggle while holding Sniper!)
+  const scoping = !p.vehicle && p.weaponId === 4 && (mouse.rightDown || touch.scoping);
   sniperScope.classList.toggle('hidden', !scoping);
   crosshair.classList.toggle('hidden', scoping || g.wheelOpen);
   const targetFov = scoping ? 22 : (p.vehicle && p.vehicle.nitroActive ? 74 : 62);
   camera.fov += (targetFov - camera.fov) * Math.min(1, rawDt * 10);
   camera.updateProjectionMatrix();
 
-  if ((mouse.down || keys['KeyJ'] || (pad && !p.vehicle && pad.rt > 0.4)) && !g.wheelOpen && !g.phoneOpen) {
+  if ((mouse.down || touch.fire || keys['KeyJ'] || (pad && !p.vehicle && pad.rt > 0.4)) && !g.wheelOpen && !g.phoneOpen) {
     fireWeapon(p);
   }
 
@@ -1486,6 +1527,8 @@ function syncHud() {
   nitroFill.style.width = `${p.vehicle ? p.vehicle.nitro : p.stamina}%`;
 
   if (p.vehicle) {
+    touchFootBtns.classList.add('hidden');
+    touchDriveBtns.classList.remove('hidden');
     const mph = Math.round(Math.hypot(p.vehicle.vx, p.vehicle.vz) * 2.45);
     speedValueEl.textContent = mph;
     gearBadge.textContent = p.vehicle.isHeli ? 'H' : p.vehicle.gear;
@@ -1493,10 +1536,13 @@ function syncHud() {
     vehHpFill.style.width = `${Math.max(0, (p.vehicle.hp / p.vehicle.maxHp) * 100)}%`;
     interactPrompt.classList.add('hidden');
   } else {
+    touchFootBtns.classList.remove('hidden');
+    touchDriveBtns.classList.add('hidden');
     const nearProp = PROPERTIES.find(pr => !pr.owned && Math.hypot(p.x - pr.x, p.z - pr.z) < pr.r + 3);
     if (nearProp) {
       interactPrompt.innerHTML = `Press <kbd>F</kbd> to buy <strong>${nearProp.name}</strong> ($${nearProp.price.toLocaleString()})`;
       interactPrompt.classList.remove('hidden');
+      mEnterBtn.textContent = '🏢 BUY';
     } else {
       let nearV = null, md = 16;
       for (let i = 0; i < g.vehicles.length; i++) {
@@ -1507,7 +1553,11 @@ function syncHud() {
       if (nearV) {
         interactPrompt.innerHTML = `Press <kbd>F</kbd> to ${nearV.isHeli ? 'fly' : (nearV.isBoat ? 'board' : 'drive')} <strong>${nearV.name}</strong>`;
         interactPrompt.classList.remove('hidden');
-      } else interactPrompt.classList.add('hidden');
+        mEnterBtn.textContent = nearV.isHeli ? '🚁 FLY' : (nearV.isBoat ? '🚤 BOARD' : '🚗 DRIVE');
+      } else {
+        interactPrompt.classList.add('hidden');
+        mEnterBtn.textContent = '🚗 ENTER';
+      }
     }
   }
 }
@@ -1786,6 +1836,134 @@ window.addEventListener('wheel', (e) => {
   g.player.weaponId = (g.player.weaponId + (e.deltaY > 0 ? 1 : -1) + WEAPONS.length) % WEAPONS.length;
   updateWeaponHud();
 }, { passive: true });
+
+// Mobile Multi-Touch Event Wiring (Virtual Joystick, Swipe-to-Look & Adaptive Action Pedals!)
+touchToggleBtn.addEventListener('click', () => {
+  setTouchMode(!touch.enabled);
+  toast(touch.enabled ? 'Touch controls enabled!' : 'Touch controls hidden.', 'gold');
+});
+
+function updateStickVisual(dx, dy) {
+  const maxR = 44;
+  const dist = Math.hypot(dx, dy);
+  const clamped = Math.min(maxR, dist);
+  const ang = Math.atan2(dy, dx);
+  const kx = Math.cos(ang) * clamped;
+  const ky = Math.sin(ang) * clamped;
+  touchStickKnob.style.transform = `translate(${kx}px, ${ky}px)`;
+  touch.moveX = Math.abs(kx) < 6 ? 0 : kx / maxR;
+  touch.moveY = Math.abs(ky) < 6 ? 0 : ky / maxR;
+}
+
+function resetStick() {
+  touch.stickId = null;
+  touch.moveX = 0;
+  touch.moveY = 0;
+  touchStickKnob.style.transform = 'translate(0px, 0px)';
+}
+
+touchStickZone.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  audio.init();
+  touch.stickId = e.pointerId;
+  touchStickZone.setPointerCapture(e.pointerId);
+  const r = touchStickZone.getBoundingClientRect();
+  touch.stickCx = r.left + r.width / 2;
+  touch.stickCy = r.top + r.height / 2;
+  updateStickVisual(e.clientX - touch.stickCx, e.clientY - touch.stickCy);
+});
+touchStickZone.addEventListener('pointermove', (e) => {
+  if (e.pointerId !== touch.stickId) return;
+  e.preventDefault();
+  updateStickVisual(e.clientX - touch.stickCx, e.clientY - touch.stickCy);
+});
+touchStickZone.addEventListener('pointerup', (e) => { if (e.pointerId === touch.stickId) resetStick(); });
+touchStickZone.addEventListener('pointercancel', (e) => { if (e.pointerId === touch.stickId) resetStick(); });
+
+// Swipe anywhere on 3D Canvas to Aim / Orbit Camera on Mobile!
+renderer.domElement.addEventListener('touchstart', (e) => {
+  audio.init();
+  for (let i = 0; i < e.changedTouches.length; i++) {
+    const t = e.changedTouches[i];
+    if (touch.lookId === null && t.clientX > window.innerWidth * 0.28) {
+      touch.lookId = t.identifier;
+      touch.lookX = t.clientX;
+      touch.lookY = t.clientY;
+    }
+  }
+}, { passive: true });
+renderer.domElement.addEventListener('touchmove', (e) => {
+  if (touch.lookId === null) return;
+  for (let i = 0; i < e.changedTouches.length; i++) {
+    const t = e.changedTouches[i];
+    if (t.identifier === touch.lookId) {
+      const dx = t.clientX - touch.lookX;
+      const dy = t.clientY - touch.lookY;
+      touch.lookX = t.clientX;
+      touch.lookY = t.clientY;
+      if (g.mode === 'photo') {
+        g.photoYaw -= dx * 0.006;
+        g.photoPitch = Math.max(-0.6, Math.min(0.9, g.photoPitch + dy * 0.005));
+      } else if (g.mode === 'playing') {
+        if (!g.player.vehicle) {
+          g.player.yaw -= dx * 0.0065;
+          g.camOrbitPitch = Math.max(-0.35, Math.min(0.65, g.camOrbitPitch + dy * 0.0035));
+        } else {
+          g.camOrbitYaw -= dx * 0.0055;
+        }
+      }
+    }
+  }
+}, { passive: true });
+renderer.domElement.addEventListener('touchend', (e) => {
+  for (let i = 0; i < e.changedTouches.length; i++) {
+    if (e.changedTouches[i].identifier === touch.lookId) touch.lookId = null;
+  }
+}, { passive: true });
+
+// Hold-button helper for Gas, Brake, Nitro & Fire pedals
+function bindHoldBtn(id, onState) {
+  const el = document.getElementById(id);
+  const start = (e) => { e.preventDefault(); audio.init(); el.classList.add('pressed'); onState(true); };
+  const end = (e) => { e.preventDefault(); el.classList.remove('pressed'); onState(false); };
+  el.addEventListener('pointerdown', start);
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  el.addEventListener('pointerleave', end);
+}
+bindHoldBtn('mFireBtn', v => { touch.fire = v; });
+bindHoldBtn('mDriveFireBtn', v => { touch.fire = v; });
+bindHoldBtn('mGasBtn', v => { touch.gas = v; });
+bindHoldBtn('mBrakeBtn', v => { touch.brake = v; });
+bindHoldBtn('mNitroBtn', v => { touch.nitro = v; });
+
+document.getElementById('mEnterBtn').addEventListener('click', () => { audio.init(); contextInteract(); });
+document.getElementById('mExitBtn').addEventListener('click', () => { audio.init(); contextInteract(); });
+document.getElementById('mRollBtn').addEventListener('click', () => {
+  if (!g.player.vehicle && g.player.dodgeTimer <= 0) { g.player.dodgeTimer = 0.42; audio.playClick(); }
+});
+mScopeBtn.addEventListener('click', () => {
+  touch.scoping = !touch.scoping;
+  mScopeBtn.classList.toggle('pressed', touch.scoping);
+  if (touch.scoping && g.player.weaponId !== 4) { g.player.weaponId = 4; updateWeaponHud(); }
+});
+document.getElementById('mRadioBtn').addEventListener('click', () => {
+  if (g.player.vehicle && !g.player.vehicle.isHeli) {
+    const st = audio.cycleStation(); radioNameEl.textContent = '♪ ' + st.name; banner(st.name, 'VICE RADIO', 1.5);
+  }
+});
+document.getElementById('mSwitchChar').addEventListener('click', () => switchProtagonist());
+document.getElementById('mWheelBtn').addEventListener('click', () => {
+  g.wheelOpen = !g.wheelOpen;
+  weaponWheel.classList.toggle('hidden', !g.wheelOpen);
+  updateWeaponHud();
+});
+mFocusBtn.addEventListener('click', () => {
+  g.focusActive = !g.focusActive;
+  mFocusBtn.classList.toggle('active', g.focusActive);
+  toast(g.focusActive ? 'VICE SENSE SLOW-MO!' : 'Normal Time', 'pink');
+});
+mC4Btn.addEventListener('click', () => detonateAllC4());
 
 // Boot Animated 3D World Immediately!
 initWorldEntities('lucia', 0);
