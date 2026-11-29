@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 import { AudioEngine3D } from './audio3d.js';
+import { createViceEnvironmentMap } from './textures3d.js';
 import { ViceWorld3D, WORLD, LANDMARKS, STORES, PROPERTIES, STUNT_RAMPS } from './world3d.js';
 import { createVehicle3D, updateVehiclePhysics3D } from './vehicles3d.js';
 import { WEAPONS, createProtagonist3D, createPed3D, animateCharacter3D, createPoliceHeli3D } from './characters3d.js';
@@ -104,17 +105,38 @@ const mScopeBtn = document.getElementById('mScopeBtn');
 
 const isTouchDevice = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || window.innerWidth <= 900;
 
-// Initialize Three.js WebGL + Neon Bloom Composer (Optimized for Mobile GPUs!)
+// Initialize Three.js WebGL + Neon Bloom Composer (Optimized for Mobile GPUs + Crisp Depth Precision!)
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.3, 2200);
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.6, 1800);
 const renderer = new THREE.WebGLRenderer({ antialias: !isTouchDevice, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isTouchDevice ? 1.25 : 1.75));
 renderer.shadowMap.enabled = !isTouchDevice;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.12;
+renderer.toneMappingExposure = 1.14;
 webglRoot.appendChild(renderer.domElement);
+
+// Real-time PMREM Sunset & Neon Sky Environment Map for Clearcoat Cars, Glass Towers & Ocean Reflections!
+const viceEnvMap = createViceEnvironmentMap(renderer);
+scene.environment = viceEnvMap;
+let ultraGraphics = !isTouchDevice;
+
+const qualityBtn = document.getElementById('qualityBtn');
+function applyGraphicsPreset(isUltra) {
+  ultraGraphics = isUltra;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isUltra ? 1.75 : 1.15));
+  renderer.shadowMap.enabled = isUltra;
+  scene.environment = isUltra ? viceEnvMap : null;
+  if (qualityBtn) qualityBtn.textContent = isUltra ? '✨ GFX: ULTRA' : '⚡ GFX: BALANCED';
+}
+applyGraphicsPreset(!isTouchDevice);
+if (qualityBtn) {
+  qualityBtn.addEventListener('click', () => {
+    applyGraphicsPreset(!ultraGraphics);
+    toast(ultraGraphics ? 'Graphics: ULTRA PBR Reflections & Shadows!' : 'Graphics: BALANCED (Mobile Boost)', 'gold');
+  });
+}
 
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
@@ -207,7 +229,7 @@ const g = {
   lightningTimer: 8,
   camModeIdx: 0,
   camOrbitYaw: 0,
-  camOrbitPitch: 0.24,
+  camOrbitPitch: 0.0,
   camShake: 0,
   photoPos: new THREE.Vector3(),
   photoYaw: 0,
@@ -291,6 +313,7 @@ function clearMissionTag(tag) {
 }
 
 function openHeistBoard() {
+  releasePointerLock();
   g.mode = 'heist';
   heistModal.classList.remove('hidden');
 }
@@ -625,21 +648,29 @@ function fireWeapon(shooter = g.player, overrideYaw = null, forceWId = null) {
     return;
   }
 
-  const originY = shooter.vehicle ? shooter.vehicle.y + 1.5 : shooter.y + 1.45;
-  const sx = shooter.x + Math.sin(yaw) * 1.4;
-  const sz = shooter.z + Math.cos(yaw) * 1.4;
-  spawnParticle(sx, originY, sz, '#fff59d', 0.08, 0.55);
+  const originY = shooter.vehicle ? shooter.vehicle.y + 1.5 : shooter.y + 1.55;
+  const aimPitch = (shooter === g.player && !shooter.vehicle) ? g.camOrbitPitch : 0;
+  const cosP = Math.cos(aimPitch);
+  const sinP = Math.sin(aimPitch);
+  const sx = shooter.x + Math.sin(yaw) * cosP * 1.4;
+  const sy = originY + sinP * 1.1;
+  const sz = shooter.z + Math.cos(yaw) * cosP * 1.4;
+  spawnParticle(sx, sy, sz, '#fff59d', 0.08, 0.55);
 
   const bGeo = new THREE.BoxGeometry(w.explosive ? 0.35 : 0.12, w.explosive ? 0.35 : 0.12, w.explosive ? 1.4 : 0.9);
   for (let i = 0; i < w.pellets; i++) {
     const a = yaw + (Math.random() - 0.5) * w.spread;
+    const pSpread = aimPitch + (Math.random() - 0.5) * w.spread;
+    const vx = Math.sin(a) * Math.cos(pSpread) * w.speed;
+    const vy = Math.sin(pSpread) * w.speed;
+    const vz = Math.cos(a) * Math.cos(pSpread) * w.speed;
     const mesh = new THREE.Mesh(bGeo, new THREE.MeshBasicMaterial({ color: w.color }));
-    mesh.position.set(sx, originY, sz);
-    mesh.rotation.y = a;
+    mesh.position.set(sx, sy, sz);
+    mesh.lookAt(sx + vx, sy + vy, sz + vz);
     scene.add(mesh);
     g.bullets.push({
-      x: sx, y: originY, z: sz,
-      vx: Math.sin(a) * w.speed, vz: Math.cos(a) * w.speed,
+      x: sx, y: sy, z: sz,
+      vx, vy, vz,
       damage: w.damage, life: w.range / w.speed, owner: 'player', explosive: !!w.explosive, mesh
     });
   }
@@ -990,16 +1021,16 @@ function update(rawDt) {
     }
     if (v.hp <= 0) destroyVehicle(v);
   } else {
-    // 3D On-Foot Movement relative to Camera Facing!
-    const camYaw = p.yaw + g.camOrbitYaw;
-    const fwdX = Math.sin(camYaw), fwdZ = Math.cos(camYaw);
-    const rightX = Math.cos(camYaw), rightZ = -Math.sin(camYaw);
+    // True Shooter / GTA PC Controls: WASD moves purely relative to Mouse Aim (Forward / Backpedal / Strafe Left & Right) — Mouse ONLY changes character facing & aim!
+    const aimYaw = p.yaw;
+    const fwdX = Math.sin(aimYaw), fwdZ = Math.cos(aimYaw);
+    // Right vector in Three.js when facing (sin(yaw), cos(yaw)) is (-cos(yaw), sin(yaw))!
+    const rightX = -Math.cos(aimYaw), rightZ = Math.sin(aimYaw);
     const inFwd = ((up ? 1 : 0) - (down ? 1 : 0)) - touch.moveY - (pad ? pad.ly : 0);
-    const inSide = ((right ? 1 : 0) - (left ? 1 : 0)) + touch.moveX + (pad ? pad.lx : 0);
+    const inStrafe = ((right ? 1 : 0) - (left ? 1 : 0)) + touch.moveX + (pad ? pad.lx : 0);
 
-    // Turn character gently with A/D if not mouse-dragging, or strafe-move smoothly
-    let mx = fwdX * inFwd - rightX * inSide;
-    let mz = fwdZ * inFwd - rightZ * inSide;
+    let mx = fwdX * inFwd + rightX * inStrafe;
+    let mz = fwdZ * inFwd + rightZ * inStrafe;
     const len = Math.hypot(mx, mz);
     const autoSprint = touch.enabled && Math.hypot(touch.moveX, touch.moveY) > 0.85;
     let spd = p.crouching ? 6.5 : 10.5;
@@ -1011,13 +1042,14 @@ function update(rawDt) {
       mx /= Math.max(1, len); mz /= Math.max(1, len);
       const nx = p.x + mx * spd * dt, nz = p.z + mz * spd * dt;
       if (!world.isWater(nx, nz)) { p.x = nx; p.z = nz; }
-      if (!mouse.rightDown && !touch.scoping && p.weaponId !== 4 && touch.lookId === null) {
-        const targetYaw = Math.atan2(mx, mz);
-        let diff = targetYaw - p.yaw;
-        while (diff > Math.PI) diff -= Math.PI * 2;
-        while (diff < -Math.PI) diff += Math.PI * 2;
-        p.yaw += diff * Math.min(1, dt * 10);
-      }
+    }
+    // Gamepad right stick rotates aim direction too
+    if (pad && Math.abs(pad.rx) > 0.18) {
+      p.yaw -= pad.rx * 2.8 * dt;
+    }
+    // Visually tilt player's weapon arm to match vertical aim pitch!
+    if (p.parts && p.parts.armR) {
+      p.parts.armR.rotation.x = -Math.PI / 2 - g.camOrbitPitch;
     }
     world.resolveBuildingCollision(p, p.radius, p.y);
     p.y = world.getGroundY(p.x, p.z);
@@ -1098,9 +1130,15 @@ function update(rawDt) {
 function updateCamera3D(rawDt) {
   const p = g.player;
   const mode = CAM_MODES[g.camModeIdx];
-  const baseYaw = (p.vehicle ? p.vehicle.yaw : p.yaw) + g.camOrbitYaw;
+  const baseYaw = p.vehicle ? (p.vehicle.yaw + g.camOrbitYaw) : p.yaw;
   const fx = Math.sin(baseYaw), fz = Math.cos(baseYaw);
-  const lerpK = Math.min(1, rawDt * 8.5);
+  const rightX = -Math.cos(baseYaw), rightZ = Math.sin(baseYaw);
+  const lerpK = Math.min(1, rawDt * 12);
+
+  // Smoothly re-center mouse look behind car when driving without moving mouse
+  if (p.vehicle && !mouse.rightDown && Math.hypot(p.vehicle.vx, p.vehicle.vz) > 4) {
+    g.camOrbitYaw *= Math.pow(0.18, rawDt);
+  }
 
   let desiredPos = new THREE.Vector3();
   let lookAtPos = new THREE.Vector3();
@@ -1116,21 +1154,37 @@ function updateCamera3D(rawDt) {
       lookAtPos.set(v.x, v.y + 1.4, v.z);
     } else {
       const dist = v.isHeli ? 20 : 12.5 + Math.min(4.5, Math.hypot(v.vx, v.vz) * 0.08);
-      const height = v.isHeli ? 8.5 : 5.2 + g.camOrbitPitch * 6;
+      const height = v.isHeli ? 8.5 : 5.0 + g.camOrbitPitch * 5.5;
       desiredPos.set(v.x - fx * dist, v.y + height, v.z - fz * dist);
       lookAtPos.set(v.x + fx * 12, v.y + 1.6, v.z + fz * 12);
     }
   } else {
-    if (mode === 'hood' || (p.weaponId === 4 && mouse.rightDown)) {
-      desiredPos.set(p.x + fx * 0.4, p.y + 1.9, p.z + fz * 0.4);
-      lookAtPos.set(p.x + fx * 45, p.y + 1.8 - g.camOrbitPitch * 10, p.z + fz * 45);
+    // True Spherical Over-the-Shoulder 3D Aim Camera (+pitch = look UP, -pitch = look DOWN!)
+    const pitch = g.camOrbitPitch;
+    const cosP = Math.cos(pitch);
+    const sinP = Math.sin(pitch);
+    const dirX = fx * cosP;
+    const dirY = sinP;
+    const dirZ = fz * cosP;
+    const pivotY = p.y + 1.85;
+
+    if (mode === 'hood' || (p.weaponId === 4 && (mouse.rightDown || touch.scoping))) {
+      desiredPos.set(p.x + fx * 0.45, pivotY, p.z + fz * 0.45);
+      lookAtPos.set(p.x + dirX * 48, pivotY + dirY * 48, p.z + dirZ * 48);
     } else {
-      desiredPos.set(p.x - fx * 7.8, p.y + 4.0 + g.camOrbitPitch * 4, p.z - fz * 7.8);
-      lookAtPos.set(p.x + fx * 10, p.y + 1.6, p.z + fz * 10);
+      const shoulderOff = 0.85;
+      const dist = 6.2;
+      const camX = p.x - dirX * dist + rightX * shoulderOff;
+      const camZ = p.z - dirZ * dist + rightZ * shoulderOff;
+      // Keep camera safely above ground even when aiming steeply up at skyscrapers & helicopters!
+      const minCamY = world.getGroundY(camX, camZ) + 0.65;
+      const camY = Math.max(minCamY, pivotY + 0.65 - dirY * dist);
+      desiredPos.set(camX, camY, camZ);
+      lookAtPos.set(p.x + dirX * 36 + rightX * shoulderOff, pivotY + dirY * 36, p.z + dirZ * 36 + rightZ * shoulderOff);
     }
   }
 
-  camera.position.lerp(desiredPos, mode === 'hood' ? 0.65 : lerpK);
+  camera.position.lerp(desiredPos, mode === 'hood' ? 0.72 : lerpK);
   if (g.camShake > 0.02) {
     camera.position.x += (Math.random() - 0.5) * g.camShake;
     camera.position.y += (Math.random() - 0.5) * g.camShake;
@@ -1227,6 +1281,7 @@ function checkLandmarksAndStores(dt) {
 
   // Vice Auto Customs 3D Rotating Showroom!
   if (p.vehicle && !p.vehicle.isBoat && !p.vehicle.isHeli && Math.hypot(p.x - LANDMARKS.customs.x, p.z - LANDMARKS.customs.z) < LANDMARKS.customs.r) {
+    releasePointerLock();
     g.landmarkCooldown = 6;
     g.mode = 'customs';
     customsLabel.textContent = `${p.vehicle.name} — Cash: $${Math.floor(g.cash).toLocaleString()}`;
@@ -1409,9 +1464,18 @@ function updateBulletsAndParticles(dt) {
   const p = g.player;
   for (let i = g.bullets.length - 1; i >= 0; i--) {
     const b = g.bullets[i];
-    b.x += b.vx * dt; b.z += b.vz * dt; b.life -= dt;
+    b.x += b.vx * dt;
+    b.y += (b.vy || 0) * dt;
+    b.z += b.vz * dt;
+    b.life -= dt;
     b.mesh.position.set(b.x, b.y, b.z);
     let rem = b.life <= 0;
+    // Hit ground surface when aiming down
+    if (!rem && b.y <= world.getGroundY(b.x, b.z) + 0.1) {
+      rem = true;
+      if (b.explosive) createExplosion3D(b.x, b.y, b.z, 22, b.damage);
+      else spawnParticle(b.x, b.y + 0.15, b.z, '#ffd166', 0.2, 0.45);
+    }
     if (!rem && world.collidesBuildings(b.x, b.z, 0.5, b.y)) {
       rem = true;
       if (b.explosive) createExplosion3D(b.x, b.y, b.z, 22, b.damage);
@@ -1419,7 +1483,7 @@ function updateBulletsAndParticles(dt) {
     if (!rem && b.owner === 'player') {
       for (let k = 0; k < g.peds.length; k++) {
         const pe = g.peds[k];
-        if (!pe.dead && Math.hypot(pe.x - b.x, pe.z - b.z) < 1.35) {
+        if (!pe.dead && Math.hypot(pe.x - b.x, pe.z - b.z) < 1.35 && Math.abs((pe.y + 1.1) - b.y) < 1.45) {
           pe.hp -= b.damage; pe.panicTimer = 8; rem = true;
           hitMarker.classList.remove('hidden'); g.hitMarkerTimer = 0.14;
           if (b.explosive) createExplosion3D(b.x, b.y, b.z, 22, b.damage);
@@ -1431,21 +1495,23 @@ function updateBulletsAndParticles(dt) {
         for (let k = 0; k < g.vehicles.length; k++) {
           const v = g.vehicles[k];
           if (v === p.vehicle || v.destroyed) continue;
-          if (Math.hypot(v.x - b.x, v.z - b.z) < v.radius + 0.6) {
+          if (Math.hypot(v.x - b.x, v.z - b.z) < v.radius + 0.6 && Math.abs((v.y + v.h * 0.6) - b.y) < v.h + 1.2) {
             v.hp -= b.damage * 0.7; rem = true;
             hitMarker.classList.remove('hidden'); g.hitMarkerTimer = 0.14;
-            if (!v.bulletproofTires && Math.random() < 0.28) v.flatTires = true; // Shoot out tires!
+            if (!v.bulletproofTires && Math.random() < 0.28) v.flatTires = true;
             if (b.explosive) createExplosion3D(b.x, b.y, b.z, 22, b.damage);
             else if (v.hp <= 0) destroyVehicle(v);
             break;
           }
         }
       }
-      if (!rem && g.helicopter && g.helicopter.active && Math.hypot(g.helicopter.x - b.x, g.helicopter.z - b.z) < 6) {
+      if (!rem && g.helicopter && g.helicopter.active && Math.hypot(g.helicopter.x - b.x, g.helicopter.y - b.y, g.helicopter.z - b.z) < 7.5) {
         g.helicopter.hp -= b.damage; rem = true;
+        hitMarker.classList.remove('hidden'); g.hitMarkerTimer = 0.14;
+        if (b.explosive) createExplosion3D(b.x, b.y, b.z, 22, b.damage);
         if (g.helicopter.hp <= 0) {
           scene.remove(g.helicopter.mesh);
-          createExplosion3D(g.helicopter.x, 22, g.helicopter.z, 25, 120);
+          createExplosion3D(g.helicopter.x, g.helicopter.y, g.helicopter.z, 25, 120);
           g.helicopter = null; g.cash += 3000; toast('VCPD 3D Helicopter shot down! +$3,000', 'gold');
         }
       }
@@ -1563,9 +1629,14 @@ function syncHud() {
 }
 
 // Modals & Controls Wiring
+function releasePointerLock() {
+  if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+}
+
 function togglePhone(force) {
   if (g.mode !== 'playing') return;
   g.phoneOpen = typeof force === 'boolean' ? force : !g.phoneOpen;
+  if (g.phoneOpen) releasePointerLock();
   vicePhone.classList.toggle('hidden', !g.phoneOpen);
   if (g.phoneOpen) updatePhoneHud();
   audio.playClick();
@@ -1574,7 +1645,7 @@ function togglePhone(force) {
 function toggleMap(force) {
   if (g.mode === 'splash' || g.mode === 'wasted') return;
   const open = typeof force === 'boolean' ? force : g.mode !== 'map';
-  if (open) { g.mode = 'map'; pauseModal.classList.add('hidden'); mapModal.classList.remove('hidden'); drawFullMap3D(fullMapCanvas, g); }
+  if (open) { releasePointerLock(); g.mode = 'map'; pauseModal.classList.add('hidden'); mapModal.classList.remove('hidden'); drawFullMap3D(fullMapCanvas, g); }
   else { mapModal.classList.add('hidden'); g.mode = 'playing'; }
 }
 
@@ -1582,6 +1653,7 @@ function togglePause(force) {
   if (g.mode === 'splash' || g.mode === 'wasted') return;
   const open = typeof force === 'boolean' ? force : g.mode !== 'paused';
   if (open) {
+    releasePointerLock();
     g.mode = 'paused'; mapModal.classList.add('hidden'); pauseModal.classList.remove('hidden');
     const own = PROPERTIES.filter(pr => pr.owned).length;
     statsSummary.innerHTML = `
@@ -1594,6 +1666,7 @@ function togglePause(force) {
 
 function togglePhotoMode() {
   if (g.mode === 'playing') {
+    releasePointerLock();
     g.mode = 'photo';
     g.photoPos.copy(camera.position);
     g.photoYaw = g.player.yaw;
@@ -1772,7 +1845,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') { toggleMap(); return; }
   if (g.mode !== 'playing') return;
 
-  if (e.code === 'KeyX' && !g.wheelOpen) { g.wheelOpen = true; weaponWheel.classList.remove('hidden'); updateWeaponHud(); }
+  if (e.code === 'KeyX' && !g.wheelOpen) { releasePointerLock(); g.wheelOpen = true; weaponWheel.classList.remove('hidden'); updateWeaponHud(); }
   else if (e.code === 'KeyZ') detonateAllC4();
   else if (e.code === 'KeyC') cycleCamera();
   else if (e.code === 'CapsLock') { e.preventDefault(); g.focusActive = !g.focusActive; toast(g.focusActive ? 'VICE SENSE SLOW-MO ACTIVE!' : 'Normal Time', 'pink'); }
@@ -1805,10 +1878,14 @@ renderer.domElement.addEventListener('mousedown', (e) => {
   if (g.mode === 'photo') { mouse.dragging = true; return; }
   if (g.mode !== 'playing') return;
   audio.init();
+  // Lock mouse pointer on desktop click for true 360° GTA mouse aiming!
+  if (!touch.enabled && !g.wheelOpen && !g.phoneOpen && document.pointerLockElement !== renderer.domElement && renderer.domElement.requestPointerLock) {
+    renderer.domElement.requestPointerLock();
+  }
   if (e.button === 0) mouse.down = true;
   else if (e.button === 2) {
     mouse.rightDown = true;
-    if (g.player.weaponId !== 4) { g.wheelOpen = true; weaponWheel.classList.remove('hidden'); updateWeaponHud(); }
+    if (g.player.weaponId !== 4) { releasePointerLock(); g.wheelOpen = true; weaponWheel.classList.remove('hidden'); updateWeaponHud(); }
   }
 });
 window.addEventListener('mouseup', (e) => {
@@ -1823,12 +1900,15 @@ window.addEventListener('mousemove', (e) => {
     return;
   }
   if (g.mode !== 'playing' || g.wheelOpen || g.phoneOpen) return;
-  // Horizontal mouse aim smoothly rotates player on foot or gently orbits chase cam in car!
+  const sens = document.pointerLockElement === renderer.domElement ? 0.0028 : 0.0045;
   if (!g.player.vehicle) {
-    g.player.yaw -= e.movementX * 0.0045;
-    g.camOrbitPitch = Math.max(-0.35, Math.min(0.65, g.camOrbitPitch + e.movementY * 0.0025));
-  } else if (mouse.rightDown) {
-    g.camOrbitYaw -= e.movementX * 0.0045;
+    // Mouse directly controls 360° yaw AND full vertical pitch (-49° down to +66° up!)
+    g.player.yaw -= e.movementX * sens;
+    g.camOrbitPitch = Math.max(-0.85, Math.min(1.15, g.camOrbitPitch - e.movementY * sens));
+  } else if (document.pointerLockElement === renderer.domElement || mouse.rightDown) {
+    // Free mouse look around vehicle!
+    g.camOrbitYaw -= e.movementX * sens;
+    g.camOrbitPitch = Math.max(-0.2, Math.min(0.65, g.camOrbitPitch + e.movementY * (sens * 0.55)));
   }
 });
 window.addEventListener('wheel', (e) => {
@@ -1907,7 +1987,7 @@ renderer.domElement.addEventListener('touchmove', (e) => {
       } else if (g.mode === 'playing') {
         if (!g.player.vehicle) {
           g.player.yaw -= dx * 0.0065;
-          g.camOrbitPitch = Math.max(-0.35, Math.min(0.65, g.camOrbitPitch + dy * 0.0035));
+          g.camOrbitPitch = Math.max(-0.85, Math.min(1.15, g.camOrbitPitch - dy * 0.005));
         } else {
           g.camOrbitYaw -= dx * 0.0055;
         }
